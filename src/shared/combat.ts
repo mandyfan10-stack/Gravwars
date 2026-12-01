@@ -1,95 +1,26 @@
 import { Vector3 } from 'three';
-import { DEFAULT_MOVEMENT, PLAYER_HALF_SEGMENT, PLAYER_RADIUS } from './constants';
+import { executeKick, executeMelee, MeleeContext } from './combat/melee';
+import { ProjectileContext, spawnVolley, stepProjectiles, stepTargets } from './combat/projectiles';
+import {
+  crystalAxis, crystalDistance, crystalInReach, lineOfSight, rayCrystals, rayTargets, rayWorld, targetsInReach,
+  wallThickness,
+} from './combat/queries';
+import {
+  BulletMaterial, CombatEvent, CRYSTAL, Crystal, DAMAGE_SCALE, DamageCause, DamageOpts, Faction, FALL, HIT_PUSH,
+  HitSource, MAX_HP, NOISE, Noise, Projectile, SPAWN_GUARD, Target,
+} from './combatTypes';
+import { PLAYER_RADIUS } from './constants';
 import { MATCH_RULES } from './lobby';
 import type { MapData } from './map';
 import type { PhysicsWorld, Rapier } from './physics';
 import type { Props } from './props';
-import type { TeamId } from './teams';
-import { crossbowSpec, energyLeft, KICK, MELEE, PENETRATION, REVOLVER_RICOCHET_DAMAGE, REVOLVER_RICOCHET_RANGE, WeaponId, WEAPONS } from './weapons';
+import { WeaponId, WEAPONS } from './weapons';
 import { Wind } from './wind';
-import {
-  BulletMaterial,
-  CombatEvent,
-  CRYSTAL,
-  Crystal,
-  DAMAGE_SCALE,
-  DamageCause,
-  DamageOpts,
-  Faction,
-  FALL,
-  GRENADE_GRIP,
-  HIT_PUSH,
-  HitSource,
-  MAX_HP,
-  NOISE,
-  Noise,
-  Projectile,
-  REGEN,
-  RICOCHET,
-  SPAWN_GUARD,
-  Target,
-} from './combatTypes';
 
 export * from './combatTypes';
 
-/** A bullet that comes out of a wall slower than this, m/s, stays in it. */
-const PIERCE_MIN_SPEED = 120;
-/** Thickest wall a bullet is tested against, m. */
-const PIERCE_PROBE = 1.2;
 const DUMMY_RESPAWN = 3;
-
-const _a = new Vector3();
-const _b = new Vector3();
-const _acc = new Vector3();
-const _wind = new Vector3();
-const _seg = new Vector3();
-const _c0 = new Vector3();
-const _c1 = new Vector3();
-const _p = new Vector3();
-const _q = new Vector3();
-const _rel = new Vector3();
-const _dir = new Vector3();
 const _push = new Vector3();
-const _push2 = new Vector3();
-
-/** Closest points between segments p0p1 and q0q1. Returns squared distance, s/t written to out. */
-function segSeg(p0: Vector3, p1: Vector3, q0: Vector3, q1: Vector3, out: { s: number; t: number }): number {
-  const d1 = _p.copy(p1).sub(p0);
-  const d2 = _q.copy(q1).sub(q0);
-  const r = new Vector3().copy(p0).sub(q0);
-  const a = d1.dot(d1);
-  const e = d2.dot(d2);
-  const f = d2.dot(r);
-  let s = 0;
-  let t = 0;
-  if (a <= 1e-9 && e <= 1e-9) {
-    s = t = 0;
-  } else if (a <= 1e-9) {
-    t = Math.min(1, Math.max(0, f / e));
-  } else {
-    const c = d1.dot(r);
-    if (e <= 1e-9) {
-      s = Math.min(1, Math.max(0, -c / a));
-    } else {
-      const b = d1.dot(d2);
-      const den = a * e - b * b;
-      s = den > 1e-9 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
-      t = (b * s + f) / e;
-      if (t < 0) {
-        t = 0;
-        s = Math.min(1, Math.max(0, -c / a));
-      } else if (t > 1) {
-        t = 1;
-        s = Math.min(1, Math.max(0, (b - c) / a));
-      }
-    }
-  }
-  out.s = s;
-  out.t = t;
-  const cp = p0.clone().addScaledVector(d1, s);
-  const cq = q0.clone().addScaledVector(d2, t);
-  return cp.distanceToSquared(cq);
-}
 
 /**
  * Projectiles, wind, damage. Deterministic given the same inputs, so it can run as client prediction
@@ -126,11 +57,59 @@ export class Combat {
   /** Ray filter that skips every character capsule. */
   readonly notCharacter = (c: { handle: number }) => !this.characters.has(c.handle);
 
+  private readonly meleeCtx: MeleeContext;
+  private readonly projCtx: ProjectileContext;
+
   constructor(private R: Rapier, private world: PhysicsWorld, private map: MapData,
     /** Character-controller colliders to ignore (projectiles test player capsules analytically). */
     characters: { handle: number }[] = [], windSeed = 2024) {
     this.wind = new Wind(windSeed);
     for (const c of characters) this.addCharacter(c);
+
+    this.meleeCtx = {
+      get visualOnly() { return self.visualOnly; },
+      noises: this.noises,
+      events: this.events,
+      get props() { return self.props; },
+      target: (id) => this.target(id),
+      unguard: (owner) => this.unguard(owner),
+      inReach: (owner, from, dir, reach, cos) => this.inReach(owner, from, dir, reach, cos),
+      rayTargets: (p, from, to) => this.rayTargets(p, from, to),
+      rayWorld: (from, to) => this.rayWorld(from, to),
+      crystalInReach: (owner, eye, dir, reach) => crystalInReach(this.crystals, (id) => this.target(id), owner, eye, dir, reach),
+      damage: (tg, amount, owner, head, pos, opts) => this.damage(tg, amount, owner, head, pos, opts),
+      hurtCrystal: (c, damage, owner, from, pos) => this.hurtCrystal(c, damage, owner, from, pos),
+      onWorldDamage: (handle, damage) => this.onWorldDamage(handle, damage),
+    };
+
+    const self = this;
+    this.projCtx = {
+      map: this.map,
+      wind: this.wind,
+      get windMul() { return self.windMul; },
+      get time() { return self.time; },
+      get visualOnly() { return self.visualOnly; },
+      projectiles: this.projectiles,
+      volley: this.volley,
+      targets: this.targets,
+      events: this.events,
+      noises: this.noises,
+      get props() { return self.props; },
+      materialOf: (handle) => this.materialOf(handle),
+      onWorldDamage: (handle, damage) => this.onWorldDamage(handle, damage),
+      peekNextId: () => this.nextId,
+      allocId: () => this.nextId++,
+      target: (id) => this.target(id),
+      unguard: (owner) => this.unguard(owner),
+      rayWorld: (from, to) => this.rayWorld(from, to),
+      rayTargets: (p, from, to) => this.rayTargets(p, from, to),
+      rayCrystals: (team, from, to, skip) => rayCrystals(this.crystals, team, from, to, skip),
+      lineOfSight: (from, to, margin) => this.lineOfSight(from, to, margin),
+      wallThickness: (handle, entry, dir) => wallThickness(this.R, this.world, handle, entry, dir),
+      damage: (tg, amount, owner, head, pos, opts) => this.damage(tg, amount, owner, head, pos, opts),
+      hurtCrystal: (c, damage, owner, from, pos) => this.hurtCrystal(c, damage, owner, from, pos),
+      explode: (p) => this.explode(p),
+    };
   }
 
   addCharacter(collider: { handle: number }) {
@@ -143,12 +122,7 @@ export class Combat {
 
   /** Clear line between two points (character capsules do not block). */
   lineOfSight(from: Vector3, to: Vector3, margin = 0.3) {
-    const d = _seg.copy(to).sub(from);
-    const len = d.length();
-    if (len < 1e-6) return true;
-    const hit = this.world.castRay(new this.R.Ray(from, d.divideScalar(len)), Math.max(0, len - margin), true,
-      undefined, undefined, undefined, undefined, this.notCharacter);
-    return !hit;
+    return lineOfSight(this.R, this.world, this.notCharacter, from, to, margin);
   }
 
   target(id: number) {
@@ -176,45 +150,7 @@ export class Combat {
    * middle, the rest on a ring turned a little differently every shot (deterministic per shot). Returns the first.
    */
   fire(weapon: WeaponId, owner: number, origin: Vector3, dir: Vector3, ownerVel: Vector3, down: Vector3, chargeT = 0, teamOverride?: Faction | null) {
-    this.unguard(owner);
-    const def = WEAPONS[weapon];
-    const xbow = weapon === 'crossbow' ? crossbowSpec(chargeT) : null;
-    const speed = xbow ? xbow.speed : def.speed;
-    const d = dir.clone().normalize();
-    const u = new Vector3(), v = new Vector3();
-    if (def.pellets > 1) {
-      u.set(Math.abs(d.y) < 0.9 ? 0 : 1, Math.abs(d.y) < 0.9 ? 1 : 0, 0).cross(d).normalize();
-      v.crossVectors(d, u);
-    }
-    const turn = Math.sin(this.nextId * 78.233) * 43758.5453;
-    this.volley.length = 0;
-    const team = teamOverride !== undefined ? teamOverride : (this.target(owner)?.team ?? null);
-    for (let k = 0; k < def.pellets; k++) {
-      const pd = d.clone();
-      if (k > 0) {
-        const a = ((k - 1) / (def.pellets - 1)) * Math.PI * 2 + (turn - Math.floor(turn)) * Math.PI * 2;
-        const r = Math.tan(def.cone * (k % 2 ? 1 : 0.6));
-        pd.addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r).normalize();
-      }
-      const p: Projectile = {
-        id: this.nextId++, weapon, owner, team, pos: origin.clone(), origin: origin.clone(),
-        vel: pd.multiplyScalar(speed).addScaledVector(ownerVel, def.inherit),
-        down: down.clone().normalize(), age: 0, ricochets: 0, resting: false, alive: true,
-        ...(xbow ? {
-          radius: xbow.width / 2,
-          customDamage: xbow.damage,
-          customBlockDamage: xbow.blockDamage,
-          customPush: xbow.push,
-          chargeLevel: xbow.level,
-        } : {}),
-      };
-      this.projectiles.push(p);
-      this.volley.push(p);
-    }
-    const p = this.volley[0];
-    if (weapon !== 'grenade') this.noises.push({ pos: origin.clone(), radius: NOISE.gun, owner });
-    this.events.push({ type: 'fire', weapon, owner, origin: origin.clone(), dir: d, projectile: p.id });
-    return p;
+    return spawnVolley(this.projCtx, weapon, owner, origin, dir, ownerVel, down, chargeT, teamOverride);
   }
 
   /** Fire a gun / throw a grenade, or punch with the fists. */
@@ -231,39 +167,7 @@ export class Combat {
    * not behind a wall, nearest first. One right on the line counts whatever the cone.
    */
   inReach(owner: number, from: Vector3, dir: Vector3, reach: number, cos: number): { target: Target; pos: Vector3; dist: number }[] {
-    const team = this.target(owner)?.team ?? null;
-    const out: { target: Target; pos: Vector3; dist: number }[] = [];
-    const tip = _a.copy(from).addScaledVector(dir, reach);
-    const line = this.rayTargets({ owner, team }, from, tip);
-    for (const tg of this.targets) {
-      if (!tg.alive || tg.id === owner || tg.team === team) continue;
-      // nearest point of the capsule's axis to the attacker
-      _c0.copy(tg.center).addScaledVector(tg.up, -PLAYER_HALF_SEGMENT);
-      const k = Math.max(-1, Math.min(1, _seg.copy(from).sub(tg.center).dot(tg.up) / PLAYER_HALF_SEGMENT));
-      const q = tg.center.clone().addScaledVector(tg.up, k * PLAYER_HALF_SEGMENT);
-      const v = _rel.copy(q).sub(from);
-      const len = v.length();
-      const r = tg.radius ?? PLAYER_RADIUS;
-      const dist = Math.max(0, len - r);
-      if (dist > reach) continue;
-      const onLine = line?.target === tg;
-      if (!onLine && len > 1e-4 && v.dot(dir) / len < cos) continue;
-      // a wall in between stops the blow
-      const wall = len > 1e-4 ? this.rayWorld(from, q) : null;
-      if (wall && wall.t * len < len - r - 0.05) continue;
-      const pos = len > 1e-4 ? from.clone().addScaledVector(v, Math.max(0, len - r) / len) : q;
-      out.push({ target: tg, pos, dist });
-    }
-    return out.sort((x, y) => x.dist - y.dist);
-  }
-
-  /** Shove a target away from the attacker along its own ground (`speed` m/s) and a little up. */
-  private shove(tg: Target, from: Vector3, speed: number, lift: number) {
-    if (!tg.onImpulse) return;
-    const d = _push.copy(tg.center).sub(from);
-    d.addScaledVector(tg.up, -d.dot(tg.up));
-    if (d.lengthSq() < 1e-6) return;
-    tg.onImpulse(d.normalize().multiplyScalar(speed).addScaledVector(tg.up, speed * lift));
+    return targetsInReach(this.R, this.world, this.notCharacter, this.targets, (id) => this.target(id), owner, from, dir, reach, cos);
   }
 
   /**
@@ -271,40 +175,7 @@ export class Combat {
    * crate along the view takes it.
    */
   melee(weapon: WeaponId, owner: number, eye: Vector3, dir: Vector3) {
-    this.unguard(owner);
-    const def = WEAPONS[weapon];
-    const d = dir.clone().normalize();
-    this.noises.push({ pos: eye.clone(), radius: NOISE.punch, owner });
-    const hits = this.inReach(owner, eye, d, def.reach, MELEE.cos);
-    const to = eye.clone().addScaledVector(d, def.reach);
-    const line = this.rayTargets({ owner, team: this.target(owner)?.team ?? null }, eye, to);
-    const crystal = this.crystalInReach(owner, eye, d, def.reach);
-    if (this.visualOnly) {
-      const wh = !hits.length && !crystal ? this.rayWorld(eye, to) : null;
-      this.events.push({ type: 'melee', kind: 'punch', owner, pos: wh ? eye.clone().lerp(to, wh.t) : null, target: null, hits: 0 });
-      return;
-    }
-    for (const h of hits) {
-      const head = line?.target === h.target && line.head;
-      this.shove(h.target, eye, MELEE.push, MELEE.lift);
-      this.damage(h.target, Math.round(def.damage * (head ? def.headMul : 1)), owner, head, h.pos, { noPush: true, weapon });
-    }
-    if (crystal) this.hurtCrystal(crystal.c, def.damage * DAMAGE_SCALE, owner, eye, crystal.pos);
-    if (hits.length || crystal) {
-      this.events.push({ type: 'melee', kind: 'punch', owner, pos: (hits[0]?.pos ?? crystal!.pos).clone(), target: hits[0]?.target.id ?? null, hits: hits.length });
-      return;
-    }
-    const wh = this.rayWorld(eye, to);
-    if (wh) {
-      const pos = eye.clone().lerp(to, wh.t);
-      const prop = this.props?.of(wh.handle) ?? -1;
-      if (prop >= 0) {
-        if (!this.props!.damage(prop, 16)) this.props!.push(prop, d.clone().multiplyScalar(2.5), pos);
-      } else this.onWorldDamage(wh.handle, Math.round(def.blockDamage * 0.5));
-      this.events.push({ type: 'melee', kind: 'punch', owner, pos, target: null, hits: prop >= 0 ? 1 : 0 });
-      return;
-    }
-    this.events.push({ type: 'melee', kind: 'punch', owner, pos: null, target: null, hits: 0 });
+    executeMelee(this.meleeCtx, weapon, owner, eye, dir);
   }
 
   /**
@@ -312,137 +183,20 @@ export class Combat {
    * and flies back; crates and barrels fly off. Returns how many living targets it got (the caller sets the cooldown).
    */
   kick(owner: number, eye: Vector3, dir: Vector3, up: Vector3): number {
-    this.unguard(owner);
-    const hip = eye.clone().addScaledVector(up, -0.85);
-    // aim along the ground, but a look down / up still tilts it a little (a crate on a step)
-    const d = dir.clone().addScaledVector(up, -dir.dot(up) * 0.7);
-    if (d.lengthSq() < 1e-4) d.copy(dir);
-    d.normalize();
-    this.noises.push({ pos: eye.clone(), radius: NOISE.punch, owner });
-    let first: Vector3 | null = null;
-    let target: number | null = null;
-    let wallHit = false;
-    const hits = [...this.inReach(owner, hip, d, KICK.reach, KICK.cos), ...this.inReach(owner, eye, d, KICK.reach * 0.8, KICK.cos)]
-      .filter((h, i, all) => all.findIndex((o) => o.target === h.target) === i);
-    if (this.visualOnly) {
-      const propHits = this.props ? this.props.inCone(hip, d, KICK.reach, KICK.cos) : [];
-      const wh = !hits.length && !propHits.length
-        ? (this.rayWorld(hip, hip.clone().addScaledVector(d, KICK.reach)) ?? this.rayWorld(eye, eye.clone().addScaledVector(dir, KICK.reach)))
-        : null;
-      const pos = hits[0]?.pos ?? (propHits.length && this.props ? this.props.pos(propHits[0]) : null)
-        ?? (wh ? hip.clone().addScaledVector(d, KICK.reach * wh.t) : null);
-      this.events.push({ type: 'melee', kind: 'kick', owner, pos: pos?.clone() ?? null, target: null, hits: hits.length + propHits.length + (wh ? 1 : 0) });
-      return hits.length + propHits.length + (wh ? 1 : 0);
-    }
-    for (const h of hits) {
-      first ??= h.pos;
-      if (h.target.npc !== 'car') target ??= h.target.id;
-      this.shove(h.target, hip, KICK.push, KICK.lift);
-      this.damage(h.target, KICK.damage, owner, false, h.pos, { raw: true, noPush: true, weapon: 'kick' });
-    }
-    let n = hits.length;
-    if (this.props) {
-      for (const i of this.props.inCone(hip, d, KICK.reach, KICK.cos)) {
-        const at = this.props.pos(i);
-        // into the crate a bit above its middle: it tumbles away (and breaks after a few kicks)
-        if (!this.props.damage(i, 10)) {
-          const push = d.clone().multiplyScalar(KICK.propSpeed).addScaledVector(up, KICK.propSpeed * 0.3);
-          this.props.push(i, push, at.clone().addScaledVector(up, 0.15).addScaledVector(d, -0.2));
-        }
-        first ??= at;
-        n++;
-      }
-    }
-    if (!n) {
-      const wh = this.rayWorld(hip, hip.clone().addScaledVector(d, KICK.reach))
-        ?? this.rayWorld(eye, eye.clone().addScaledVector(dir, KICK.reach));
-      if (wh) {
-        first = hip.clone().addScaledVector(d, KICK.reach * wh.t);
-        this.onWorldDamage(wh.handle, Math.round(WEAPONS.fists.blockDamage));
-        wallHit = true;
-        n++;
-      }
-    }
-    if (first) {
-      const kicker = this.target(owner);
-      if (kicker?.onImpulse) {
-        const back = _push.copy(dir).negate();
-        back.addScaledVector(up, -back.dot(up) * 0.5).normalize();
-        const pushSpeed = wallHit ? KICK.wallRecoilPush : KICK.recoilPush;
-        const liftSpeed = wallHit ? 3.4 : 2.2;
-        kicker.onImpulse(back.multiplyScalar(pushSpeed).addScaledVector(up, liftSpeed));
-      }
-    }
-    this.events.push({ type: 'melee', kind: 'kick', owner, pos: first?.clone() ?? null, target, hits: n });
-    return n;
+    return executeKick(this.meleeCtx, owner, eye, dir, up);
   }
 
   rayWorld(from: Vector3, to: Vector3) {
-    const d = _seg.copy(to).sub(from);
-    const len = d.length();
-    if (len < 1e-6) return null;
-    d.divideScalar(len);
-    const ray = new this.R.Ray(from, d);
-    const hit = this.world.castRayAndGetNormal(ray, len, true, undefined, undefined, undefined, undefined, this.notCharacter);
-    if (!hit) return null;
-    return { t: hit.timeOfImpact / len, normal: new Vector3(hit.normal.x, hit.normal.y, hit.normal.z), handle: hit.collider.handle };
+    return rayWorld(this.R, this.world, this.notCharacter, from, to);
   }
 
   rayTargets(p: Pick<Projectile, 'owner' | 'team'> & { radius?: number; skipCars?: boolean; hitTargets?: Set<number> }, from: Vector3, to: Vector3) {
-    let best: { t: number; target: Target; head: boolean } | null = null;
-    const st = { s: 0, t: 0 };
-    const pr = p.radius ?? 0.04;
-    for (const tg of this.targets) {
-      if (!tg.alive || tg.id === p.owner || tg.team === p.team || p.hitTargets?.has(tg.id) || (tg.npc === 'car' && (p.skipCars || (p.owner !== 0 && !this.target(p.owner)?.isHuman)))) continue;
-      _c0.copy(tg.center).addScaledVector(tg.up, -PLAYER_HALF_SEGMENT);
-      _c1.copy(tg.center).addScaledVector(tg.up, PLAYER_HALF_SEGMENT);
-      const d2 = segSeg(from, to, _c0, _c1, st);
-      const r = (tg.radius ?? PLAYER_RADIUS) + pr;
-      if (d2 > r * r) continue;
-      // back off to the capsule surface (approximately)
-      const len = from.distanceTo(to);
-      const back = Math.sqrt(Math.max(r * r - d2, 0)) / Math.max(len, 1e-6);
-      const t = Math.max(0, st.s - back);
-      if (best && best.t <= t) continue;
-      const hitPos = from.clone().lerp(to, t);
-      const head = hitPos.sub(tg.center).dot(tg.up) > PLAYER_HALF_SEGMENT - 0.05;
-      best = { t, target: tg, head };
-    }
-    return best;
-  }
-
-  /** Nearest point of a crystal's axis to `p`. */
-  private crystalAxis(c: Crystal, p: Vector3, out = new Vector3()) {
-    const k = Math.max(-CRYSTAL.half, Math.min(CRYSTAL.half, _q.copy(p).sub(c.pos).dot(c.up)));
-    return out.copy(c.pos).addScaledVector(c.up, k);
+    return rayTargets(this.targets, (id) => this.target(id), p, from, to);
   }
 
   /** How far `p` is from a crystal (its axis): the 5 m rule. */
   crystalDistance(c: Crystal, p: Vector3) {
-    return this.crystalAxis(c, p, _p).distanceTo(p);
-  }
-
-  /** Enemy crystal a segment from → to passes through (as a fraction of it), for projectiles of `team`. */
-  private rayCrystals(team: Faction | null, from: Vector3, to: Vector3, skip?: Set<string>): { t: number; c: Crystal } | null {
-    let best: { t: number; c: Crystal } | null = null;
-    const st = { s: 0, t: 0 };
-    for (const c of this.crystals) {
-      if (!c.alive || c.team === team || !team || team.includes(':') || skip?.has(c.team)) continue;
-      _c0.copy(c.pos).addScaledVector(c.up, -CRYSTAL.half);
-      _c1.copy(c.pos).addScaledVector(c.up, CRYSTAL.half);
-      const d2 = segSeg(from, to, _c0, _c1, st);
-      if (d2 > CRYSTAL.radius ** 2) continue;
-      const len = from.distanceTo(to);
-      const t = Math.max(0, st.s - Math.sqrt(CRYSTAL.radius ** 2 - d2) / Math.max(len, 1e-6));
-      if (!best || t < best.t) best = { t, c };
-    }
-    return best;
-  }
-
-  /** An enemy crystal within a blow's reach in front of `eye`. */
-  private crystalInReach(owner: number, eye: Vector3, dir: Vector3, reach: number): { c: Crystal; pos: Vector3 } | null {
-    const hit = this.rayCrystals(this.target(owner)?.team ?? null, eye, _b.copy(eye).addScaledVector(dir, reach + CRYSTAL.radius));
-    return hit ? { c: hit.c, pos: eye.clone().lerp(_b, hit.t) } : null;
+    return crystalDistance(c, p);
   }
 
   /**
@@ -531,7 +285,7 @@ export class Combat {
       if (!c.alive || c.team === team || !team || team.includes(':')) continue;
       const d = this.crystalDistance(c, pos) - CRYSTAL.radius;
       if (d > radius) continue;
-      const hitPos = this.crystalAxis(c, pos);
+      const hitPos = crystalAxis(c, pos);
       const axisDist = hitPos.distanceTo(pos);
       if (axisDist > 1e-4) {
         const los = this.rayWorld(pos, hitPos);
@@ -570,229 +324,9 @@ export class Combat {
     this.triggerExplosion(p.pos, p.owner, p.team, def.radius, def.damage, def.knockback, def.blockDamage, def.selfMul, def.raw, p.weapon, p.origin);
   }
 
-  /**
-   * A bullet reaches a world surface: it damages what it hit, then glances off (shallow angle, hard surface),
-   * goes through (a wall thin and soft enough for its speed, it slows down) or stays there.
-   */
-  private bulletHitsWorld(p: Projectile, end: Vector3, normal: Vector3, handle: number) {
-    const def = WEAPONS[p.weapon];
-    const speed = p.vel.length();
-    const dir = _dir.copy(p.vel).divideScalar(speed);
-    const material = this.materialOf(handle);
-    const cos = -dir.dot(normal);
-    // measure the wall before the damage can remove it
-    const thick = material && material !== 'metal' && def.power ? this.thickness(handle, end, dir) : null;
-    const prop = this.props?.of(handle) ?? -1;
-    const baseDmg = p.customDamage ?? def.damage;
-    const baseBlockDmg = p.customBlockDamage ?? def.blockDamage;
-    if (!this.visualOnly) {
-      if (prop >= 0) {
-        if (!this.props!.damage(prop, Math.max(2, Math.round(baseDmg * 1.4)))) {
-          this.props!.push(prop, _rel.copy(dir).multiplyScalar(def.pellets > 1 ? 0.35 : 0.8), end);
-        }
-      } else this.onWorldDamage(handle, Math.max(1, Math.round(baseBlockDmg * energyLeft(def, speed))));
-    }
-    this.events.push({ type: 'impact', pos: end.clone(), normal: normal.clone(), material: material ?? (prop >= 0 ? 'wood' : undefined) });
-    if (p.weapon !== 'crossbow' && material !== 'wood' && cos < RICOCHET.cos && p.ricochets === 0) {
-      p.ricochets++;
-      p.vel.addScaledVector(normal, -2 * p.vel.dot(normal)).multiplyScalar(RICOCHET.keep);
-      // a little scatter off the surface (deterministic per bullet)
-      const j = Math.sin(p.id * 12.9898) * 43758.5453;
-      p.vel.addScaledVector(normal, speed * RICOCHET.keep * 0.05 * (j - Math.floor(j)));
-      p.pos.copy(end).addScaledVector(normal, 0.02);
-      this.events.push({ type: 'ricochet', pos: end.clone(), normal: normal.clone() });
-      return;
-    }
-    if (p.weapon !== 'crossbow' && material && thick !== null) {
-      // reckoned in real bullet speed: `power` at the muzzle, slowed down as the tracer is
-      const power = speed * def.power / def.speed;
-      const left = power - thick * PENETRATION[material];
-      if (left > PIERCE_MIN_SPEED) {
-        p.vel.multiplyScalar(left / power);
-        p.pos.copy(end).addScaledVector(dir, thick + 0.02);
-        this.events.push({ type: 'impact', pos: p.pos.clone(), normal: dir.clone(), material });
-        return;
-      }
-    }
-    p.alive = false;
-    p.pos.copy(end);
-  }
-
-  /** How far a ray entering collider `handle` at `entry` along `dir` travels inside it (null: thicker than the probe). */
-  private thickness(handle: number, entry: Vector3, dir: Vector3): number | null {
-    const from = _p.copy(entry).addScaledVector(dir, PIERCE_PROBE);
-    const hit = this.world.castRay(new this.R.Ray(from, _q.copy(dir).negate()), PIERCE_PROBE, true,
-      undefined, undefined, undefined, undefined, (c) => c.handle === handle);
-    if (!hit || hit.timeOfImpact < 1e-4) return null;
-    return PIERCE_PROBE - hit.timeOfImpact;
-  }
-
   tick(dt: number) {
     this.time += dt;
-    if (!this.visualOnly) {
-      for (const tg of this.targets) {
-        if (tg.stun) tg.stun = tg.alive ? Math.max(0, tg.stun - dt) : 0;
-        if (tg.regen && tg.alive) {
-          tg.calm = (tg.calm ?? REGEN.delay) + dt;
-          if (tg.calm >= REGEN.delay && tg.hp < MAX_HP) tg.hp = Math.min(MAX_HP, tg.hp + REGEN.rate * dt);
-        }
-        if (tg.guard && ((tg.guard.t -= dt) <= 0 || !tg.alive || tg.center.distanceTo(tg.guard.from) > SPAWN_GUARD.radius)) tg.guard = null;
-        if (!tg.alive && tg.respawnIn > 0) {
-          tg.respawnIn -= dt;
-          if (tg.respawnIn <= 0) {
-            tg.respawnIn = 0;
-            tg.alive = true;
-            tg.hp = MAX_HP;
-          }
-        }
-      }
-    }
-    for (const p of this.projectiles) {
-      if (!p.alive) continue;
-      const def = WEAPONS[p.weapon];
-      p.age += dt;
-      const isWallOnlyCrossbow = p.weapon === 'crossbow' && (p.chargeLevel ?? 0) >= 2;
-      if (def.fuse && p.age >= def.fuse) {
-        this.explode(p);
-        continue;
-      }
-      if ((!isWallOnlyCrossbow && p.age > def.life) || p.pos.length() > this.map.killRadius * 1.5 || (isWallOnlyCrossbow && p.age > 300)) {
-        p.alive = false;
-        continue;
-      }
-      if (p.resting) continue;
-      _acc.copy(p.down).multiplyScalar(DEFAULT_MOVEMENT.gravity * def.gravityScale);
-      this.wind.felt(this.time, p.down, _wind).multiplyScalar(def.windScale * this.windMul);
-      if (def.drag) {
-        // bullets: quadratic air drag against the moving air (the wind is the air's velocity here, m/s)
-        _rel.copy(p.vel).sub(_wind);
-        _acc.addScaledVector(_rel, -def.drag * _rel.length());
-      } else _acc.add(_wind); // grenades: the wind pushes them along (Worms style)
-      p.vel.addScaledVector(_acc, dt);
-      _a.copy(p.pos);
-      _b.copy(p.pos).addScaledVector(p.vel, dt);
-
-      const wh = this.rayWorld(_a, _b);
-      const grenade = !!def.fuse;
-
-      if (isWallOnlyCrossbow) {
-        // Pierces all targets and crystals along the path up to the wall (if any)
-        const maxT = wh ? wh.t : 1;
-        const targetEnd = _a.clone().lerp(_b, maxT);
-        let targetLoops = 0;
-        while (targetLoops++ < 32) {
-          const th = this.rayTargets(p, _a, targetEnd);
-          if (!th || th.t > 1) break;
-          p.hitTargets ??= new Set<number>();
-          p.hitTargets.add(th.target.id);
-          const hitPos = _a.clone().lerp(targetEnd, th.t);
-          const energy = energyLeft(def, p.vel.length());
-          const baseDmg = p.customDamage ?? def.damage;
-          const pushMul = p.customPush ?? def.push;
-          this.damage(th.target, Math.max(1, Math.round(baseDmg * energy * (th.head ? def.headMul : 1))), p.owner, th.head, hitPos,
-            { raw: def.raw, from: _push2.copy(hitPos).addScaledVector(p.vel, -1 / Math.max(1, p.vel.length())), pushMul, weapon: p.weapon });
-        }
-        let crystalLoops = 0;
-        while (crystalLoops++ < 8) {
-          const ch = this.rayCrystals(p.team, _a, targetEnd, p.hitCrystals);
-          if (!ch || ch.t > 1) break;
-          p.hitCrystals ??= new Set<string>();
-          p.hitCrystals.add(ch.c.team);
-          const hitPos = _a.clone().lerp(targetEnd, ch.t);
-          const energy = energyLeft(def, p.vel.length());
-          const baseDmg = p.customDamage ?? def.damage;
-          this.hurtCrystal(ch.c, baseDmg * energy * (def.raw ? 1 : DAMAGE_SCALE), p.owner, p.origin, hitPos);
-        }
-        if (wh) {
-          const end = _a.clone().lerp(_b, wh.t);
-          this.bulletHitsWorld(p, end, wh.normal, wh.handle);
-          continue;
-        }
-        p.pos.copy(_b);
-        continue;
-      }
-
-      const th = !grenade ? this.rayTargets(p, _a, _b) : null;
-      const ch = !grenade ? this.rayCrystals(p.team, _a, _b) : null;
-      const tEnd = Math.min(wh ? wh.t : 1, th ? th.t : 1, ch ? ch.t : 1);
-      const end = _a.clone().lerp(_b, tEnd);
-      if (def.explodeOnHit && (wh || th || ch)) {
-        p.pos.copy(end);
-        if (wh && tEnd === wh.t) p.pos.addScaledVector(wh.normal, 0.15);
-        this.explode(p);
-        continue;
-      }
-      if (ch && tEnd === ch.t) {
-        p.alive = false;
-        p.pos.copy(end);
-        const energy = energyLeft(def, p.vel.length());
-        const baseDmg = p.customDamage ?? def.damage;
-        const crystalMul = p.weapon === 'rocket' ? 0.5 : 1;
-        this.hurtCrystal(ch.c, baseDmg * energy * (def.raw ? 1 : DAMAGE_SCALE) * crystalMul, p.owner, p.origin, end);
-        continue;
-      }
-      if (th && (!wh || th.t <= wh.t)) {
-        p.pos.copy(end);
-        const energy = energyLeft(def, p.vel.length());
-        const baseDmg = p.customDamage ?? def.damage;
-        const pushMul = p.customPush ?? def.push;
-        const hitDmg = p.weapon === 'revolver'
-          ? (p.ricochets > 0 ? REVOLVER_RICOCHET_DAMAGE : def.damage)
-          : Math.max(1, Math.round(baseDmg * energy * (th.head ? def.headMul : 1)));
-        this.damage(th.target, hitDmg, p.owner, th.head, end,
-          { raw: def.raw, from: _push2.copy(end).addScaledVector(p.vel, -1 / Math.max(1, p.vel.length())), pushMul, weapon: p.weapon });
-        if (p.weapon === 'revolver') {
-          p.hitTargets ??= new Set<number>();
-          p.hitTargets.add(th.target.id);
-          let nextTarget: Target | null = null;
-          let bestDist = REVOLVER_RICOCHET_RANGE;
-          for (const cand of this.targets) {
-            if (!cand.alive || cand.id === p.owner || cand.team === p.team || p.hitTargets.has(cand.id) || cand.npc === 'car') continue;
-            const d = end.distanceTo(cand.center);
-            if (d < bestDist && this.lineOfSight(end, cand.center)) {
-              bestDist = d;
-              nextTarget = cand;
-            }
-          }
-          if (nextTarget) {
-            p.ricochets++;
-            p.customDamage = REVOLVER_RICOCHET_DAMAGE;
-            p.age = 0;
-            p.vel.copy(nextTarget.center).sub(end).normalize().multiplyScalar(def.speed);
-            this.events.push({ type: 'ricochet', pos: end.clone(), normal: p.vel.clone().normalize() });
-            continue;
-          }
-        }
-        p.alive = false;
-        continue;
-      }
-      if (wh) {
-        if (!grenade) {
-          this.bulletHitsWorld(p, end, wh.normal, wh.handle);
-          continue;
-        }
-        // grenade bounce
-        const n = wh.normal;
-        const vn = p.vel.dot(n);
-        p.pos.copy(end).addScaledVector(n, 0.06);
-        if (vn < 0) {
-          p.vel.addScaledVector(n, -(1 + def.bounce) * vn);
-          // a floor grips: most of the sliding speed is lost (a grenade does not roll on for metres); walls just damp
-          if (n.dot(p.down) < -0.7) p.vel.addScaledVector(_rel.copy(p.vel).addScaledVector(n, -p.vel.dot(n)), -GRENADE_GRIP);
-          else p.vel.multiplyScalar(0.8);
-          if (-vn > 1.5) this.events.push({ type: 'bounce', pos: p.pos.clone(), speed: -vn });
-          if (n.dot(p.down) < -0.7 && p.vel.length() < 1.2) {
-            p.resting = true;
-            p.vel.set(0, 0, 0);
-          }
-        }
-        continue;
-      }
-      p.pos.copy(_b);
-    }
-    // nobody listening (no NPCs): do not let the list grow
-    if (this.noises.length > 64) this.noises.splice(0, this.noises.length - 64);
-    // forget dead projectiles
-    for (let i = this.projectiles.length - 1; i >= 0; i--) if (!this.projectiles[i].alive) this.projectiles.splice(i, 1);
+    if (!this.visualOnly) stepTargets(this.targets, dt);
+    stepProjectiles(this.projCtx, dt);
   }
 }

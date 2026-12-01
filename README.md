@@ -105,20 +105,20 @@ npm run shots      # генерация скриншотов через Playwrig
 
 - `src/shared/` — детерминированная симуляция без зависимостей от DOM и `src/client/`:
   - `constants.ts`, `math.ts`, `teams.ts`, `escape.ts`, `physics.ts`, `gravity.ts`, `movement.ts`, `sim.ts`
-  - `map.ts`, `mapgen/{core,cube,tiles,buildings,props}.ts`
-  - `weapons.ts`, `wind.ts`, `combat.ts`, `combatTypes.ts`, `throwables.ts`, `blocks.ts`, `props.ts`
+  - `map.ts`, `mapgen/{core,cube,tiles,tilesTypes,tilesCity,tilesTerrain,tilesNeutral,tileHall,buildings,props}.ts`
+  - `weapons.ts`, `wind.ts`, `combat.ts`, `combat/{queries,melee,projectiles}.ts`, `combatTypes.ts`, `throwables.ts`, `blocks.ts`, `props.ts`
   - `match.ts`, `economy.ts`, `inventory.ts`, `fishing.ts`, `lobby.ts`
   - `bots.ts`, `botShop.ts`, `bots/{types,nav,tasks,combat}.ts`
   - `npcs.ts`, `npcs/{types,gang,cars}.ts`
   - `net/{protocol,pmove,validate,snapshot,hostGear}.ts`
 - `src/client/` — рендер, ввод, UI, звук, меню и сетевой слой:
   - `main.ts` — точка входа, загрузка ассетов, меню/лобби/P2P и управление жизненным циклом `MatchSession`
-  - `matchSession.ts` — сборка матча, игровой цикл кадра и полный `dispose()` ресурсов
+  - `matchSession.ts`, `session/{types,wiring,frameUpdater,dispose}.ts` — сборка матча, игровой цикл кадра и полный `dispose()` ресурсов
   - `menu.ts`, `menuBackdrop.ts`, `lobby.ts`, `chat.ts`, `settings.ts`, `input.ts`, `keybinds.ts`, `cursor.ts`, `debugGui.ts`, `logger.ts`
-  - `localPlayer.ts`, `playerCombat.ts`, `blockController.ts`, `hands.ts`, `pockets.ts`, `inventoryUi.ts`, `matchUi.ts`, `hud.ts`, `guide.ts`, `grenadeWarn.ts`, `deathScreen.ts`, `intro.ts`, `spectator.ts`, `stats.ts`
+  - `localPlayer.ts`, `playerCombat.ts`, `blockController.ts`, `hands.ts`, `pockets.ts`, `inventoryUi.ts`, `matchUi.ts`, `hud.ts`, `guide.ts`, `grenadeWarn.ts`, `deathScreen.ts`, `intro.ts`, `spectator.ts`, `spectatorDirector.ts`, `spectatorHud.ts`, `stats.ts`
   - `audio.ts`, `ambience.ts`, `music.ts`, `icons.ts` + `icons/*.svg`
   - `net/{p2p,netLobby,netMatch,netHost,netHostActions,netHostSnapshot,netClient,netTypes,pmoveClient,remotePlayerManager}.ts`
-  - `render/*` — `graphics.ts`, `mapView.ts`, `blockView.ts`, `botView.ts`, `npcView.ts`, `keeperView.ts`, `pickupView.ts`, `propView.ts`, `generatorView.ts`, `hookView.ts`, `outline.ts`, `viewmodel.ts`, `human.ts`, `playerModel.ts`, `guns.ts`, `models.ts`, `textures.ts`, `texFilter.ts`, `pixelart.ts`, `fx.ts`, `crystal.ts`, `water.ts`, `rooms.ts`, `sky.ts`, `sun.ts`, `gizmo.ts`, `bake.ts`, `assets.ts`
+  - `render/*` — `graphics.ts`, `mapView.ts`, `blockView.ts`, `botView.ts`, `npcView.ts`, `keeperView.ts`, `pickupView.ts`, `propView.ts`, `generatorView.ts`, `hookView.ts`, `outline.ts`, `viewmodel.ts`, `human.ts`, `playerModel.ts`, `guns.ts`, `models.ts`, `textures.ts`, `texFilter.ts`, `pixelart.ts`, `fx.ts`, `fxParticles.ts`, `fxProjectiles.ts`, `crystal.ts`, `water.ts`, `rooms.ts`, `sky.ts`, `sun.ts`, `gizmo.ts`, `bake.ts`, `assets.ts`
 - `test/` — `sim.test.ts` + `suite/{movement,combat,world,ai,net}.test.ts`, `match.test.ts`, `e2e.test.ts`, `harness.ts`
 - `scripts/shots.ts` — автоскриншоты через Playwright
 - `.github/workflows/deploy.yml` — CI-гейт (`typecheck` → `test` → `test:sim` → `build` → `test:e2e`) и деплой на GitHub Pages
