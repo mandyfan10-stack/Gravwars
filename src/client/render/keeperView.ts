@@ -1,17 +1,82 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OctahedronGeometry, Quaternion, Scene, TorusGeometry, Vector3,
+  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Group, Material, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry, Quaternion, Scene, TorusGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { MapData } from '../../shared/map';
 import { getTeam, TeamId } from '../../shared/teams';
 import type { GameAssets } from './assets';
+import { bakeMeshes } from './bake';
 import { crossbowModel, hookGunModel, launcherModel, pistolModel, revolverModel, rifleModel, shotgunModel } from './guns';
 import { appleMeshes, bottleMeshes, medkitMeshes } from './pickupView';
-import { PlayerModel } from './playerModel';
+import { CHAR_LOD, PlayerModel } from './playerModel';
 
 /** Suit colour. */
 const SUIT = 0x24262c;
+
+let cachedAuraTex: CanvasTexture | null = null;
+function sharedAuraTex(): CanvasTexture {
+  if (!cachedAuraTex) {
+    cachedAuraTex = auraTexture();
+    cachedAuraTex.userData.shared = true;
+  }
+  return cachedAuraTex;
+}
+
+let cachedAuraGeo: BufferGeometry | null = null;
+function sharedAuraGeo(): BufferGeometry {
+  if (!cachedAuraGeo) {
+    cachedAuraGeo = new CylinderGeometry(0.62, 0.7, 2.1, 18, 1, true);
+    cachedAuraGeo.userData.shared = true;
+  }
+  return cachedAuraGeo;
+}
+
+let cachedRingGeo: BufferGeometry | null = null;
+function sharedRingGeo(): BufferGeometry {
+  if (!cachedRingGeo) {
+    cachedRingGeo = new CylinderGeometry(0.72, 0.72, 0.02, 24, 1, true);
+    cachedRingGeo.userData.shared = true;
+  }
+  return cachedRingGeo;
+}
+
+let cachedShowcaseMat: MeshStandardMaterial | null = null;
+function sharedShowcaseMat(): MeshStandardMaterial {
+  if (!cachedShowcaseMat) {
+    cachedShowcaseMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
+    cachedShowcaseMat.userData.shared = true;
+  }
+  return cachedShowcaseMat;
+}
+
+function disposeTempParts(root: Group, keep?: Group) {
+  const geos = new Set<BufferGeometry>();
+  const mats = new Set<Material>();
+  root.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || (keep && m.parent === keep)) return;
+    geos.add(m.geometry);
+    if (Array.isArray(m.material)) m.material.forEach((mt) => mats.add(mt));
+    else mats.add(m.material);
+  });
+  return () => {
+    for (const g of geos) if (!g.userData?.shared) g.dispose();
+    for (const m of mats) if (!m.userData?.shared) m.dispose();
+  };
+}
+
+let cachedGlassesGeo: BufferGeometry | null = null;
+function sharedGlassesGeo(): BufferGeometry {
+  if (cachedGlassesGeo) return cachedGlassesGeo;
+  const g = sunglasses();
+  const cleanup = disposeTempParts(g);
+  const baked = bakeMeshes(g, sharedShowcaseMat())!;
+  cleanup();
+  cachedGlassesGeo = baked.geometry;
+  cachedGlassesGeo.userData.shared = true;
+  return cachedGlassesGeo;
+}
 
 /** Vertical gradient for the aura: bright at the floor, gone at head height; soft at the sides. */
 function auraTexture() {
@@ -141,10 +206,21 @@ function buildShopShowcase(teamColor: number): { root: Group; artifact: Group } 
   }
   root.add(jp);
 
+  const cleanup = disposeTempParts(root, artifact);
+  const baked = bakeMeshes(root, sharedShowcaseMat(), (m) => m.parent !== artifact);
+  cleanup();
+  for (const child of [...root.children]) {
+    if (child !== artifact && child !== baked) root.remove(child);
+  }
+  if (baked) {
+    baked.castShadow = false;
+    baked.receiveShadow = true;
+  }
+
   return { root, artifact };
 }
 
-interface Keeper { team: TeamId; model: PlayerModel; aura: Mesh; ring: Mesh; artifact: Group; phase: number }
+interface Keeper { team: TeamId; model: PlayerModel; showcase: Group; pos: Vector3; aura: Mesh; ring: Mesh; artifact: Group; phase: number }
 
 /**
  * Shopkeepers behind the counters: a man in a dark suit, sunglasses, empty hands, standing idle and
@@ -154,21 +230,26 @@ export class KeeperView {
   private readonly keepers: Keeper[] = [];
 
   constructor(scene: Scene, map: MapData, assets: GameAssets) {
-    const tex = auraTexture();
+    const tex = sharedAuraTex();
+    const auraGeo = sharedAuraGeo();
+    const ringGeo = sharedRingGeo();
+    const glassesGeo = sharedGlassesGeo();
+    const showcaseMat = sharedShowcaseMat();
     for (const b of map.bases) {
       const model = new PlayerModel(assets, SUIT, 'none', 0, 'suit');
       const head = model.bone('head');
-      const glasses = sunglasses();
+      const glasses = new Mesh(glassesGeo, showcaseMat);
       // head bone origin is at the top of the neck (metres); the glasses were drawn for the old cartoon head
       glasses.scale.setScalar(0.62);
       glasses.position.set(0, 0.13, 0.1);
       head.add(glasses);
-      model.setPose(new Vector3(...b.keeper.pos), new Quaternion(...b.keeper.quat), Math.PI);
+      const pos = new Vector3(...b.keeper.pos);
+      model.setPose(pos, new Quaternion(...b.keeper.quat), Math.PI);
       scene.add(model.group);
 
       const teamColor = b.team ? getTeam(b.team as TeamId).color : 0x6fa8d0;
       const showcase = buildShopShowcase(teamColor);
-      showcase.root.position.set(...b.keeper.pos);
+      showcase.root.position.copy(pos);
       showcase.root.quaternion.set(...b.keeper.quat);
       scene.add(showcase.root);
 
@@ -178,19 +259,26 @@ export class KeeperView {
         // back faces only: the glow sits behind the silhouette and does not tint the face
         color: color.clone().multiplyScalar(1.6), map: tex, transparent: true, blending: AdditiveBlending, depthWrite: false, side: BackSide,
       });
-      const aura = new Mesh(new CylinderGeometry(0.62, 0.7, 2.1, 24, 1, true), auraMat);
+      const aura = new Mesh(auraGeo, auraMat);
       aura.position.y = -1.83 / 2 + 1.05;
       model.group.add(aura);
-      const ring = new Mesh(new CylinderGeometry(0.72, 0.72, 0.02, 32, 1, true),
+      const ring = new Mesh(ringGeo,
         new MeshBasicMaterial({ color: color.clone().multiplyScalar(1.6), transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }));
       ring.position.y = -1.83 / 2 + 0.02;
       model.group.add(ring);
-      this.keepers.push({ team: b.team as TeamId, model, aura, ring, artifact: showcase.artifact, phase: this.keepers.length * 1.7 });
+      this.keepers.push({
+        team: b.team as TeamId, model, showcase: showcase.root, pos, aura, ring, artifact: showcase.artifact, phase: this.keepers.length * 1.7,
+      });
     }
   }
 
   update(dt: number, time: number) {
+    const farSq = CHAR_LOD.far * CHAR_LOD.far;
     for (const k of this.keepers) {
+      const visible = k.pos.distanceToSquared(CHAR_LOD.eye) < farSq;
+      k.showcase.visible = visible;
+      k.model.group.visible = visible;
+      if (!visible) continue;
       const t = time + k.phase;
       k.model.update(dt, { speed: 0, grounded: true, vUp: 0, fired: false });
       // slow look around the stall

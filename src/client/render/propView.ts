@@ -1,13 +1,59 @@
 import {
-  CanvasTexture, Color, DoubleSide, Group, Mesh, MeshStandardMaterial, Object3D, PlaneGeometry, SRGBColorSpace,
+  Box3, Camera, CanvasTexture, Color, DoubleSide, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, Object3D,
+  PlaneGeometry, SRGBColorSpace, Vector3,
 } from 'three';
 import type { DecalDef, MapData } from '../../shared/map';
 import type { GameAssets } from './assets';
 import { teamMaterial } from './playerModel';
 
+interface PropRegion { group: Group; box: Box3 }
+
+const _frustum = new Frustum();
+const _projScreen = new Matrix4();
+const _ptA = new Vector3();
+const _ptB = new Vector3();
+
+/** Cull per-face prop & decal regions by draw distance and camera frustum (keeping close shadows within 85 m). */
+export function cullPropView(propView: Object3D, eye: Vector3, far: number, camera?: Camera) {
+  const regions = propView.userData.regions as PropRegion[] | undefined;
+  if (!regions) return;
+  if (camera) {
+    _projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_projScreen);
+  }
+  for (const r of regions) {
+    const dist = r.box.distanceToPoint(eye);
+    r.group.visible = dist < far && (!camera || dist < 85 || _frustum.intersectsBox(r.box));
+  }
+}
+
 /** Map props (Kenney Mini Arena models) and painted decals: spawn circles, team names, shop signs. */
 export function buildPropView(map: MapData, assets: GameAssets): Group {
   const group = new Group();
+  const regions = new Map<string, PropRegion>();
+  const regionOf = (x: number, y: number, z: number) => {
+    let best = map.faces[0], bd = Infinity;
+    for (const f of map.faces) {
+      const d = (f.origin[0] - x) ** 2 + (f.origin[1] - y) ** 2 + (f.origin[2] - z) ** 2;
+      if (d < bd) { bd = d; best = f; }
+    }
+    return best?.id ?? 'default';
+  };
+  const region = (pos: readonly number[], r: number): PropRegion => {
+    const key = regionOf(pos[0], pos[1], pos[2]);
+    let entry = regions.get(key);
+    if (!entry) {
+      entry = { group: new Group(), box: new Box3() };
+      entry.group.name = `propRegion:${key}`;
+      group.add(entry.group);
+      regions.set(key, entry);
+    }
+    entry.box
+      .expandByPoint(_ptA.set(pos[0] - r, pos[1] - r, pos[2] - r))
+      .expandByPoint(_ptB.set(pos[0] + r, pos[1] + r, pos[2] + r));
+    return entry;
+  };
+
   // one recoloured material set per (source material, team)
   const teamMats = new Map<string, MeshStandardMaterial>();
   const recolour = (o: Object3D, team: number) => o.traverse((c) => {
@@ -24,7 +70,7 @@ export function buildPropView(map: MapData, assets: GameAssets): Group {
     o.quaternion.set(...p.quat);
     o.scale.setScalar(p.scale);
     if (p.team !== undefined) recolour(o, p.team);
-    group.add(o);
+    region(p.pos, p.scale * 4).group.add(o);
   }
   for (const d of map.decals) {
     const m = new Mesh(new PlaneGeometry(d.size[0], d.size[1]), decalMaterial(d));
@@ -32,14 +78,19 @@ export function buildPropView(map: MapData, assets: GameAssets): Group {
     m.quaternion.set(...d.quat);
     m.receiveShadow = true;
     m.renderOrder = 2;
-    group.add(m);
+    region(d.pos, Math.max(d.size[0], d.size[1])).group.add(m);
   }
+  group.userData.regions = [...regions.values()];
   return group;
 }
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+const decalMatCache = new Map<string, MeshStandardMaterial>();
 
 function decalMaterial(d: DecalDef) {
+  const cacheKey = `${d.kind}|${d.text ?? ''}|${d.color}|${Math.round(d.size[0] * 10)}x${Math.round(d.size[1] * 10)}`;
+  const cached = decalMatCache.get(cacheKey);
+  if (cached) return cached;
   const px = 128; // per metre
   const c = document.createElement('canvas');
   c.width = Math.round(d.size[0] * px);
@@ -93,10 +144,14 @@ function decalMaterial(d: DecalDef) {
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 8;
+  tex.userData.shared = true;
   const opaque = d.kind === 'text' && d.text === 'МАГАЗИН';
-  return new MeshStandardMaterial({
+  const mat = new MeshStandardMaterial({
     map: tex, transparent: !opaque, roughness: 0.85, ...(opaque ? { side: DoubleSide } : {}),
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: opaque,
     emissive: new Color(0x000000),
   });
+  mat.userData.shared = true;
+  decalMatCache.set(cacheKey, mat);
+  return mat;
 }

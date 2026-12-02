@@ -1,11 +1,13 @@
 import {
   BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, LatheGeometry, Line, LineBasicMaterial,
-  Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Scene, SphereGeometry, Vector2, Vector3,
+  Material, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Quaternion, Scene, SphereGeometry, Vector2, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ItemId, Pickup, PickupKind, Pickups } from '../../shared/economy';
 import type { Fishing } from '../../shared/fishing';
 import type { Throws } from '../../shared/throwables';
+import { bakeMeshes } from './bake';
+import { CHAR_LOD } from './playerModel';
 
 const Y = new Vector3(0, 1, 0);
 const _q = new Quaternion();
@@ -146,82 +148,117 @@ function makeOutlineGeometry(src: BufferGeometry, thickness = 0.009): BufferGeom
   const res = new BufferGeometry();
   res.setAttribute('position', new BufferAttribute(out, 3));
   if (g.index) res.setIndex(g.index.clone());
+  g.dispose();
   return res;
 }
 
-function withPickupOutline(proto: Group): Group {
-  const meshes: Mesh[] = [];
-  proto.traverse((o) => {
-    if (o instanceof Mesh) meshes.push(o);
-  });
-  const outlineMat = new MeshBasicMaterial({
-    color: 0xfff0a8,
-    side: BackSide,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-  });
-  const outlineGroup = new Group();
-  outlineGroup.name = 'outline';
-  for (const m of meshes) {
-    const om = new Mesh(makeOutlineGeometry(m.geometry, 0.009), outlineMat);
-    om.position.copy(m.position);
-    om.quaternion.copy(m.quaternion);
-    om.scale.copy(m.scale);
-    outlineGroup.add(om);
+interface PickupTemplate { bodyGeo: BufferGeometry; outlineGeo: BufferGeometry }
+const pickupTemplates: Partial<Record<PickupKind, PickupTemplate>> = {};
+let sharedPickupMat: MeshStandardMaterial | null = null;
+let defaultOutlineMat: MeshBasicMaterial | null = null;
+let nearOutlineMat: MeshBasicMaterial | null = null;
+
+function getPickupMaterials() {
+  if (!sharedPickupMat) {
+    sharedPickupMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.15 });
+    sharedPickupMat.userData.shared = true;
   }
-  proto.add(outlineGroup);
-  return proto;
+  if (!defaultOutlineMat) {
+    defaultOutlineMat = new MeshBasicMaterial({
+      color: 0xffe88a, side: BackSide, transparent: true, opacity: 0.78, depthWrite: false,
+    });
+    defaultOutlineMat.userData.shared = true;
+  }
+  if (!nearOutlineMat) {
+    nearOutlineMat = new MeshBasicMaterial({
+      color: 0xffffff, side: BackSide, transparent: true, opacity: 0.95, depthWrite: false,
+    });
+    nearOutlineMat.userData.shared = true;
+  }
+  return { bodyMat: sharedPickupMat, defaultOutlineMat, nearOutlineMat };
 }
 
-/** Items lying on the map. Each pickup gets a mesh when it shows up; meshes of items gone for good are removed. */
+function rawPickupGroup(kind: PickupKind): Group {
+  switch (kind) {
+    case 'apple': return appleMeshes();
+    case 'bottle': return bottleMeshes();
+    case 'cash': return cashMeshes();
+    case 'fish': return fishMeshes();
+    case 'medkit': return medkitMeshes();
+    case 'ammo': return ammoMeshes();
+    case 'wood': return woodMeshes();
+    case 'stone': return stoneMeshes();
+    case 'metal': return metalMeshes();
+  }
+}
+
+function getPickupTemplate(kind: PickupKind): PickupTemplate {
+  let tpl = pickupTemplates[kind];
+  if (tpl) return tpl;
+  const { bodyMat } = getPickupMaterials();
+  const raw = rawPickupGroup(kind);
+  const geos = new Set<BufferGeometry>();
+  const mats = new Set<Material>();
+  raw.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    geos.add(m.geometry);
+    if (Array.isArray(m.material)) m.material.forEach((mt) => mats.add(mt));
+    else mats.add(m.material);
+  });
+  const baked = bakeMeshes(raw, bodyMat)!;
+  for (const g of geos) if (!g.userData?.shared) g.dispose();
+  for (const m of mats) if (!m.userData?.shared) m.dispose();
+  const bodyGeo = baked.geometry;
+  bodyGeo.userData.shared = true;
+  const outlineGeo = makeOutlineGeometry(bodyGeo, 0.009);
+  outlineGeo.userData.shared = true;
+  tpl = { bodyGeo, outlineGeo };
+  pickupTemplates[kind] = tpl;
+  return tpl;
+}
+
+interface PickupEntry {
+  group: Group;
+  body: Mesh;
+  outline: Mesh;
+  isNear: boolean;
+}
+
+/** Items lying on the map. Each pickup gets a shared baked mesh + outline when it shows up; gone items are removed. */
 export class PickupView {
-  private readonly meshes = new Map<number, Group>();
-  private readonly protos: Record<PickupKind, Group> = {
-    apple: withPickupOutline(appleMeshes()),
-    bottle: withPickupOutline(bottleMeshes()),
-    cash: withPickupOutline(cashMeshes()),
-    fish: withPickupOutline(fishMeshes()),
-    medkit: withPickupOutline(medkitMeshes()),
-    ammo: withPickupOutline(ammoMeshes()),
-    wood: withPickupOutline(woodMeshes()),
-    stone: withPickupOutline(stoneMeshes()),
-    metal: withPickupOutline(metalMeshes()),
-  };
+  private readonly entries = new Map<number, PickupEntry>();
+  private readonly liveIds = new Set<number>();
+  private lastVersion = -1;
 
   constructor(private scene: Scene, private pickups: Pickups) {
     this.sync();
   }
 
   private sync() {
+    this.lastVersion = this.pickups.version;
+    const { bodyMat, defaultOutlineMat: defOutMat } = getPickupMaterials();
+    this.liveIds.clear();
     for (const it of this.pickups.items) {
-      if (this.meshes.has(it.id)) continue;
-      const g = this.protos[it.kind].clone();
-      // Give each pickup instance its own outline material so `near` highlight is independent
-      const outline = g.getObjectByName('outline');
-      if (outline) {
-        const instMat = new MeshBasicMaterial({
-          color: 0xffe88a,
-          side: BackSide,
-          transparent: true,
-          opacity: 0.82,
-          depthWrite: false,
-        });
-        outline.traverse((o) => {
-          if (o instanceof Mesh) o.material = instMat;
-        });
-        g.userData.outlineMat = instMat;
-      }
-      g.scale.setScalar(PICKUP_SCALE);
-      g.traverse((o) => {
-        if (o.name !== 'outline' && o.parent?.name !== 'outline') o.castShadow = true;
-      });
-      this.place(g, it);
-      this.scene.add(g);
-      this.meshes.set(it.id, g);
+      this.liveIds.add(it.id);
+      if (this.entries.has(it.id)) continue;
+      const tpl = getPickupTemplate(it.kind);
+      const group = new Group();
+      const body = new Mesh(tpl.bodyGeo, bodyMat);
+      body.castShadow = true;
+      const outline = new Mesh(tpl.outlineGeo, defOutMat);
+      group.add(body, outline);
+      group.scale.setScalar(PICKUP_SCALE);
+      this.place(group, it);
+      this.scene.add(group);
+      this.entries.set(it.id, { group, body, outline, isNear: false });
     }
-    const ids = new Set(this.pickups.items.map((i) => i.id));
-    for (const [id, g] of this.meshes) if (!ids.has(id)) { this.scene.remove(g); this.meshes.delete(id); }
+    for (const [id, entry] of this.entries) {
+      if (!this.liveIds.has(id)) {
+        this.scene.remove(entry.group);
+        this.entries.delete(id);
+      }
+    }
   }
 
   private place(g: Group, it: Pickup) {
@@ -230,22 +267,31 @@ export class PickupView {
     g.quaternion.setFromUnitVectors(Y, it.up).multiply(_q.setFromAxisAngle(Y, (it.id * 2.399) % (Math.PI * 2)));
   }
 
-  /** Updates pickup transforms (including falling physics) and highlights the outline of `near`. */
+  /** Updates pickup transforms, distance culling, and highlights the outline of `near`. */
   update(time: number, near: Pickup | null) {
-    this.sync();
+    if (this.pickups.version !== this.lastVersion || this.pickups.items.length !== this.entries.size) {
+      this.sync();
+    }
+    const { defaultOutlineMat: defOutMat, nearOutlineMat: nearOutMat } = getPickupMaterials();
+    if (near !== null) nearOutMat.opacity = 0.95 + 0.05 * Math.sin(time * 10);
+    const farSq = CHAR_LOD.far * CHAR_LOD.far;
+    const shadowSq = CHAR_LOD.shadow * CHAR_LOD.shadow;
     for (const it of this.pickups.items) {
-      const g = this.meshes.get(it.id)!;
-      if (g.visible !== it.alive || !g.position.equals(it.pos)) this.place(g, it);
-      g.visible = it.alive;
-      const mat = g.userData.outlineMat as MeshBasicMaterial | undefined;
-      if (mat) {
-        if (it === near) {
-          mat.color.setHex(0xffffff);
-          mat.opacity = 0.95 + 0.05 * Math.sin(time * 10);
-        } else {
-          mat.color.setHex(0xffe88a);
-          mat.opacity = 0.78;
-        }
+      const entry = this.entries.get(it.id)!;
+      if (!it.alive) {
+        entry.group.visible = false;
+        continue;
+      }
+      const dSq = it.pos.distanceToSquared(CHAR_LOD.eye);
+      const visible = dSq < farSq;
+      entry.group.visible = visible;
+      if (!visible) continue;
+      if (!entry.group.position.equals(it.pos)) this.place(entry.group, it);
+      entry.body.castShadow = dSq < shadowSq;
+      const isNear = it === near;
+      if (isNear !== entry.isNear) {
+        entry.isNear = isNear;
+        entry.outline.material = isNear ? nearOutMat : defOutMat;
       }
     }
   }
@@ -316,8 +362,12 @@ export class FishingView {
       p.copy(f.bobber).addScaledVector(up, dip);
     }
     this.bobber.quaternion.setFromUnitVectors(Y, up);
-    this.pts[0].copy(tipWorld);
-    this.pts[1].copy(p).addScaledVector(up, 0.12);
-    this.line.geometry.setFromPoints(this.pts);
+    const attr = this.line.geometry.getAttribute('position') as BufferAttribute;
+    const tipY = p.y + up.y * 0.12;
+    const tipX = p.x + up.x * 0.12;
+    const tipZ = p.z + up.z * 0.12;
+    attr.setXYZ(0, tipWorld.x, tipWorld.y, tipWorld.z);
+    attr.setXYZ(1, tipX, tipY, tipZ);
+    attr.needsUpdate = true;
   }
 }

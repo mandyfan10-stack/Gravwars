@@ -9,7 +9,7 @@ import { WORLD } from '../shared/constants';
 import { GameAssets } from './render/assets';
 import { Graphics } from './render/graphics';
 import { buildMapView, MapView } from './render/mapView';
-import { buildPropView } from './render/propView';
+import { buildPropView, cullPropView } from './render/propView';
 import { untrackTexture } from './render/texFilter';
 
 /** A built world the match can take over instead of building it again. */
@@ -80,6 +80,7 @@ export class MenuBackdrop {
     this.world = { map, mapView, propView };
     this.key = backdropKey(seed, spawnTeam, teams, mode);
     mapView.cull(this.gfx.camera.position, Infinity);
+    cullPropView(propView, this.gfx.camera.position, Infinity);
     this.running = true;
     this.last = performance.now();
     this.frame();
@@ -113,6 +114,7 @@ export class MenuBackdrop {
     this.gfx.setSunVisible(world.map.cube.halfY === undefined);
     if (this.dust.parent !== this.gfx.scene) this.gfx.scene.add(this.dust);
     world.mapView.cull(this.gfx.camera.position, Infinity);
+    cullPropView(world.propView, this.gfx.camera.position, Infinity);
     this.running = true;
     this.last = performance.now();
     this.frame();

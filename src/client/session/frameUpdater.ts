@@ -9,6 +9,7 @@ import type { TeamId } from '../../shared/teams';
 import { isGun, REVOLVER_COCK_TIME, totalFuelAmmo } from '../../shared/weapons';
 import { gameLog } from '../logger';
 import { CHAR_LOD } from '../render/playerModel';
+import { cullPropView } from '../render/propView';
 import { formatTime } from '../stats';
 import type { MatchRuntime, MatchSessionOptions } from './types';
 
@@ -89,7 +90,7 @@ export class MatchFrameLoop {
   private introFrame(dt: number, t: number) {
     const { gfx, input, settings } = this.opts;
     const { camera } = gfx;
-    const { intro, eye, baseFogDensity, mapView, generators, keepers, botView, npcView, local } = this.rt;
+    const { intro, eye, baseFogDensity, mapView, propView, generators, keepers, botView, npcView, local } = this.rt;
     const fog = gfx.scene.fog as FogExp2;
 
     gameLog.setStage('intro', { mode: 'intro' });
@@ -97,7 +98,9 @@ export class MatchFrameLoop {
     intro.update(dt, camera);
     camera.updateMatrixWorld();
     CHAR_LOD.eye.copy(camera.position);
-    mapView.cull(camera.position, intro.active ? Infinity : settings.drawDistance, camera);
+    const far = intro.active ? Infinity : settings.drawDistance;
+    mapView.cull(camera.position, far, camera);
+    cullPropView(propView, camera.position, far, camera);
     const d = camera.position.distanceTo(eye.pos);
     fog.density = intro.active ? baseFogDensity * Math.min(1, Math.max(0.22, 1 - (d - 40) / 500)) : baseFogDensity;
     generators.update(t);
@@ -278,7 +281,7 @@ export class MatchFrameLoop {
       sim, local, combat, blocks, props, match, bots, npcs, fx, viewModel, outline,
       player, botView, remotePlayers, npcView, build, cursor, ui, pockets, hands, invUi,
       hookView, deathScreen, pickupView, grenadeWarn, fishingView, keepers, generators,
-      guide, spectator, keys, mapView, pickups, netMatch, intro,
+      guide, spectator, keys, mapView, propView, pickups, netMatch, intro,
     } = this.rt;
 
     try {
@@ -324,6 +327,7 @@ export class MatchFrameLoop {
 
       CHAR_LOD.eye.copy(camera.position);
       mapView.cull(camera.position, settings.drawDistance, camera);
+      cullPropView(propView, camera.position, settings.drawDistance, camera);
       if (!input.locked || dead || specActive) invUi.close();
       const click = cursor.update();
       if (!build.active && !cursor.active && !dead && !specActive && !hands.tool && player.weapons.current === 'revolver' && input.locked && input.take('Mouse2')) {
