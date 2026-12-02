@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferGeometry, Color, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Scene,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Scene,
   SphereGeometry, Vector3,
 } from 'three';
 import type { BotManager } from '../../shared/bots';
@@ -135,6 +135,9 @@ export class BotView {
     b.copy(pos).addScaledVector(_up, -1.83 / 2 - WATER_DROP + dip).addScaledVector(_f, BOBBER_OUT);
     v.bobber.quaternion.copy(frame);
     v.model.rodTip.getWorldPosition(_tip);
-    v.line.geometry.setFromPoints([_tip, b]);
+    const attr = v.line.geometry.getAttribute('position') as BufferAttribute;
+    attr.setXYZ(0, _tip.x, _tip.y, _tip.z);
+    attr.setXYZ(1, b.x, b.y, b.z);
+    attr.needsUpdate = true;
   }
 }

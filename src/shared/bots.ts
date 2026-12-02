@@ -112,7 +112,7 @@ export class BotManager {
         const role: BotRole = slot === 0 ? 'defend' : 'attack';
         const sim = new PlayerSim(R, world, map, tid);
         sim.spawnSlot = slot + 1;
-        sim.gravity.blocks = () => blocks.blocks.values();
+        sim.gravity.blocks = () => blocks.floors;
         blocks.characters.push(sim.mover.collider); // building must not trap it (nor measure the ground on it)
         combat.addCharacter(sim.mover.collider);
         const maxHp = Math.max(10, Math.round(MAX_HP * MATCH_RULES.playerHp));

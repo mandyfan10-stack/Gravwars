@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, CanvasTexture, Color, CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Quaternion,
+  AdditiveBlending, BufferGeometry, CanvasTexture, Color, CylinderGeometry, Group, LatheGeometry, Mesh, MeshStandardMaterial, Object3D, Quaternion,
   Sprite, SpriteMaterial, Vector2, Vector3,
 } from 'three';
 import type { GameAssets } from './assets';
@@ -23,16 +23,24 @@ const glintTexture = () => {
   return glintTex;
 };
 
-/** Hand grenade for the third-person models (metres). */
-function grenadeMesh() {
+/** Hand grenade for the third-person models (metres), cached as shared baked geometry. */
+let cachedGrenadeGeo: BufferGeometry | null = null;
+function sharedGrenadeGeo(): BufferGeometry {
+  if (cachedGrenadeGeo) return cachedGrenadeGeo;
   const g = new Group();
-  const body = new Mesh(new LatheGeometry([
+  const bodyGeo = new LatheGeometry([
     new Vector2(0, -0.05), new Vector2(0.034, -0.046), new Vector2(0.045, -0.02), new Vector2(0.046, 0.015),
-    new Vector2(0.036, 0.04), new Vector2(0.018, 0.05), new Vector2(0, 0.05)], 8),
-  new MeshStandardMaterial({ color: 0x46592f, roughness: 0.6, flatShading: true }));
-  const cap = new Mesh(new CylinderGeometry(0.014, 0.016, 0.022, 6).translate(0, 0.058, 0), new MeshStandardMaterial({ color: 0x55575c, roughness: 0.4, metalness: 0.6 }));
-  g.add(body, cap);
-  return g;
+    new Vector2(0.036, 0.04), new Vector2(0.018, 0.05), new Vector2(0, 0.05)], 8);
+  const bodyMat = new MeshStandardMaterial({ color: 0x46592f, roughness: 0.6, flatShading: true });
+  const capGeo = new CylinderGeometry(0.014, 0.016, 0.022, 6).translate(0, 0.058, 0);
+  const capMat = new MeshStandardMaterial({ color: 0x55575c, roughness: 0.4, metalness: 0.6 });
+  g.add(new Mesh(bodyGeo, bodyMat), new Mesh(capGeo, capMat));
+  const baked = bakeMeshes(g, gunMaterial())!;
+  bodyGeo.dispose(); bodyMat.dispose();
+  capGeo.dispose(); capMat.dispose();
+  cachedGrenadeGeo = baked.geometry;
+  cachedGrenadeGeo.userData.shared = true;
+  return cachedGrenadeGeo;
 }
 
 /**
@@ -133,6 +141,23 @@ const gunMaterial = () => {
   return gunMat;
 };
 
+let cachedRodGeo: BufferGeometry | null = null;
+function sharedRodGeo(): BufferGeometry {
+  if (cachedRodGeo) return cachedRodGeo;
+  const g = new Group();
+  const gripGeo = new CylinderGeometry(0.022, 0.024, 0.34, 6).translate(0, 0.17, 0);
+  const gripMat = new MeshStandardMaterial({ color: 0x9a6b3e, roughness: 0.9 });
+  const blankGeo = new CylinderGeometry(0.005, 0.014, ROD_LEN - 0.34, 5).translate(0, 0.34 + (ROD_LEN - 0.34) / 2, 0);
+  const blankMat = new MeshStandardMaterial({ color: 0x23262b, roughness: 0.5, metalness: 0.3 });
+  g.add(new Mesh(gripGeo, gripMat), new Mesh(blankGeo, blankMat));
+  const baked = bakeMeshes(g, gunMaterial())!;
+  gripGeo.dispose(); gripMat.dispose();
+  blankGeo.dispose(); blankMat.dispose();
+  cachedRodGeo = baked.geometry;
+  cachedRodGeo.userData.shared = true;
+  return cachedRodGeo;
+}
+
 /**
  * A person (see human.ts) animated procedurally: walk / run cycle from the speed, jump and fall poses, arms on the
  * gun by IK (both hands on the rifle, shotgun, crossbow, launcher, hook or pistol), a punch, an overhand grenade
@@ -145,11 +170,11 @@ export class PlayerModel {
   private readonly body = new Group();
   private readonly guns: Partial<Record<Gun3P, Object3D>> = {};
   private readonly teamColor: number;
-  private readonly grenade: Group;
-  private readonly rod = new Group();
+  private grenade: Mesh | null = null;
+  private rod: Group | null = null;
   /** Tip of the rod (the line hangs from it). */
   readonly rodTip = new Object3D();
-  private readonly glint: Sprite;
+  private glint: Sprite | null = null;
   private phase = Math.random() * 6;
   /** Smoothed planar speed and air state (poses blend instead of snapping). */
   private speed = 0;
@@ -174,47 +199,64 @@ export class PlayerModel {
     this.body.position.y = FEET;
     this.body.add(this.rig.root);
     this.group.add(this.body);
-    const chest = this.rig.chest;
-    // glint at the pistol muzzle (telegraphs an aimed burst)
-    this.glint = new Sprite(new SpriteMaterial({ map: glintTexture(), color: new Color(2.2, 1.9, 1.5), blending: AdditiveBlending,
-      depthWrite: false, transparent: true, toneMapped: false }));
-    this.glint.position.copy(pistolModel().muzzle).add(new Vector3(0, 0, -0.03));
-    this.glint.visible = false;
-    // a grenade in the right hand (wind-up before a throw)
-    this.grenade = grenadeMesh();
-    bakeMeshes(this.grenade, gunMaterial());
-    this.grenade.position.set(0, -0.09, 0.03);
-    this.grenade.visible = false;
-    this.rig.hand[RIGHT].add(this.grenade);
-    // the fishing rod: cork grip, then a thin dark blank (local +Y = along the rod)
-    const grip = new Mesh(new CylinderGeometry(0.022, 0.024, 0.34, 6).translate(0, 0.17, 0), new MeshStandardMaterial({ color: 0x9a6b3e, roughness: 0.9 }));
-    const blank = new Mesh(new CylinderGeometry(0.005, 0.014, ROD_LEN - 0.34, 5).translate(0, 0.34 + (ROD_LEN - 0.34) / 2, 0),
-      new MeshStandardMaterial({ color: 0x23262b, roughness: 0.5, metalness: 0.3 }));
     this.rodTip.position.set(0, ROD_LEN, 0);
-    this.rod.add(grip, blank, this.rodTip);
-    this.rod.position.copy(ROD_AT);
-    this.rod.rotation.x = Math.PI / 2 - ROD_TILT; // +Y tipped forward (+Z), then up by the tilt
-    chest.add(this.rod);
     this.setHeld(held);
+  }
+
+  private ensureGrenade(): Mesh {
+    if (this.grenade) return this.grenade;
+    const m = new Mesh(sharedGrenadeGeo(), gunMaterial());
+    m.castShadow = this.shadows;
+    m.receiveShadow = true;
+    m.position.set(0, -0.09, 0.03);
+    m.visible = false;
+    this.rig.hand[RIGHT].add(m);
+    this.grenade = m;
+    return m;
+  }
+
+  private ensureRod(): Group {
+    if (this.rod) return this.rod;
+    const rod = new Group();
+    const mesh = new Mesh(sharedRodGeo(), gunMaterial());
+    mesh.castShadow = this.shadows;
+    mesh.receiveShadow = true;
+    rod.add(mesh, this.rodTip);
+    rod.position.copy(ROD_AT);
+    rod.rotation.x = Math.PI / 2 - ROD_TILT;
+    rod.visible = false;
+    this.rig.chest.add(rod);
+    this.rod = rod;
+    return rod;
   }
 
   /** Lazily build and bake a third-person gun mesh (one draw call per gun, only built when equipped). */
   private ensureGun(id: Gun3P): Object3D {
     let g = this.guns[id];
     if (g) return g;
-    g = (id === 'rifle' ? rifleModel()
+    const built = id === 'rifle' ? rifleModel()
       : id === 'pistol' ? pistolModel()
       : id === 'revolver' ? revolverModel()
       : id === 'shotgun' ? shotgunModel()
       : id === 'crossbow' ? crossbowModel(this.teamColor)
       : id === 'rocket' ? launcherModel()
-      : hookGunModel(this.teamColor)).root;
+      : hookGunModel(this.teamColor);
+    g = built.root;
     g.rotation.y = Math.PI;
     g.position.copy(GUN_POSE[id].at);
     this.rig.chest.add(g);
     const baked = bakeMeshes(g, gunMaterial());
     if (baked) baked.castShadow = this.shadows;
-    if (id === 'pistol') g.add(this.glint);
+    if (id === 'pistol') {
+      const glint = new Sprite(new SpriteMaterial({
+        map: glintTexture(), color: new Color(2.2, 1.9, 1.5), blending: AdditiveBlending,
+        depthWrite: false, transparent: true, toneMapped: false,
+      }));
+      glint.position.copy(built.muzzle).add(new Vector3(0, 0, -0.03));
+      glint.visible = false;
+      g.add(glint);
+      this.glint = glint;
+    }
     g.visible = false;
     this.guns[id] = g;
     return g;
@@ -224,14 +266,17 @@ export class PlayerModel {
   setHeld(held: HeldItem) {
     if (isGun3P(held)) this.ensureGun(held);
     for (const [k, g] of Object.entries(this.guns)) if (g) g.visible = k === held;
-    this.grenade.visible = held === 'grenade';
-    this.rod.visible = held === 'rod';
+    if (held === 'grenade') this.ensureGrenade().visible = true;
+    else if (this.grenade) this.grenade.visible = false;
+    if (held === 'rod') this.ensureRod().visible = true;
+    else if (this.rod) this.rod.visible = false;
     if (held !== this.held) { this.punchT = 0; this.throwT = 0; }
     this.held = held;
   }
 
   /** Barrel glint 0..1 (0 = hidden): a raised gun about to fire. */
   setGlint(k: number) {
+    if (!this.glint) return;
     this.glint.visible = k > 0.01 && this.held === 'pistol';
     this.glint.scale.setScalar(0.12 + k * 0.32);
     (this.glint.material as SpriteMaterial).opacity = Math.min(1, k * 1.4);
@@ -239,7 +284,7 @@ export class PlayerModel {
 
   /** The grenade leaves the hand (the swing plays on). */
   release() {
-    this.grenade.visible = false;
+    if (this.grenade) this.grenade.visible = false;
   }
 
   /** Attachment points, metres: head (origin at the top of the neck, face +Z), chest, handL / handR (wrist). */
@@ -283,9 +328,9 @@ export class PlayerModel {
 
   /** Distance LOD (see CHAR_LOD); false = too far, skip the animation. */
   private lod() {
-    const d = this.group.position.distanceTo(CHAR_LOD.eye);
-    this.body.visible = d < CHAR_LOD.far;
-    const sh = d < CHAR_LOD.shadow;
+    const dSq = this.group.position.distanceToSquared(CHAR_LOD.eye);
+    this.body.visible = dSq < CHAR_LOD.far * CHAR_LOD.far;
+    const sh = dSq < CHAR_LOD.shadow * CHAR_LOD.shadow;
     if (sh !== this.shadows) {
       this.shadows = sh;
       this.body.traverse((o) => { if ((o as Mesh).isMesh) o.castShadow = sh; });
@@ -404,10 +449,11 @@ export class PlayerModel {
       r.chest.rotation.y += 0.35 - 0.7 * k;
     } else if (this.held === 'rod') {
       // both hands on the grip, right one lower; a slow bob of the rod tip
-      this.rod.rotation.x = Math.PI / 2 - ROD_TILT + Math.sin(this.breath * 1.3) * 0.03;
-      _gq.copy(this.rod.quaternion);
-      solveArm(uR, fR, _t.set(0, 0.05, 0).applyQuaternion(_gq).add(this.rod.position), POLE_R);
-      solveArm(uL, fL, _t2.set(0, 0.3, 0).applyQuaternion(_gq).add(this.rod.position), POLE_L);
+      const rod = this.ensureRod();
+      rod.rotation.x = Math.PI / 2 - ROD_TILT + Math.sin(this.breath * 1.3) * 0.03;
+      _gq.copy(rod.quaternion);
+      solveArm(uR, fR, _t.set(0, 0.05, 0).applyQuaternion(_gq).add(rod.position), POLE_R);
+      solveArm(uL, fL, _t2.set(0, 0.3, 0).applyQuaternion(_gq).add(rod.position), POLE_L);
     } else if (this.held === 'none') {
       // standing at ease: arms hang a bit forward, hands loosely together in front
       if (move < 0.2) {

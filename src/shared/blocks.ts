@@ -167,6 +167,8 @@ export function piecePlan(
 export class BlockSystem {
   /** Keyed by collider handle. */
   readonly blocks = new Map<number, Block>();
+  /** Floor-kind pieces only, for fast GravityField queries without scanning walls/blocks. */
+  readonly floors = new Set<Block>();
   readonly inventory: Record<BlockMaterial, number> = { ...START_BLOCKS };
   /** Distance from world origin to the vertical floor plane (equals WORLD.cubeHalf, or 22.5 m in Skirmish). */
   cubeHalfY = WORLD.cubeHalf;
@@ -479,6 +481,7 @@ export class BlockSystem {
       collider,
     };
     this.blocks.set(collider.handle, block);
+    if (block.kind === 'floor') this.floors.add(block);
     this.version++;
     if (refresh) this.refresh();
     return block;
@@ -491,6 +494,7 @@ export class BlockSystem {
 
   private remove(block: Block, refresh = true) {
     this.blocks.delete(block.collider.handle);
+    if (block.kind === 'floor') this.floors.delete(block);
     this.world.removeCollider(block.collider, true);
     this.version++;
     if (refresh) this.refresh();

@@ -93,7 +93,7 @@ export class MatchSession {
     const sim = (this.sim = new PlayerSim(R, world, map, myTeam));
     const combat = new Combat(R, world, map, [sim.mover.collider]);
     const blocks = new BlockSystem(R, world, sim.mover.collider);
-    sim.gravity.blocks = () => blocks.blocks.values();
+    sim.gravity.blocks = () => blocks.floors;
     combat.onWorldDamage = (handle, damage) => { blocks.damageCollider(handle, damage); };
     combat.onExplosion = (pos, radius, damage) => blocks.explosion(pos, radius, damage);
     combat.materialOf = (handle) => blocks.byCollider(handle)?.material ?? null;

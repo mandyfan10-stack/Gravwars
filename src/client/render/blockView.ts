@@ -28,11 +28,16 @@ const shade = (hex: string, k: number) => {
   return `#${c.getHexString()}`;
 };
 
+const blockTexCache: Partial<Record<BlockMaterial, CanvasTexture>> = {};
+let crackTexCache: CanvasTexture | null = null;
+
 /**
  * Procedural material textures (one 1.5 m tile): planks with grain, knots and nails; cut stone with mortar and
  * bevelled edges; riveted steel plates with tread, scratches and a little rust.
  */
 function texture(kind: BlockMaterial) {
+  const cached = blockTexCache[kind];
+  if (cached) return cached;
   const c = document.createElement('canvas');
   c.width = c.height = TEX;
   const x = c.getContext('2d')!;
@@ -147,7 +152,10 @@ function texture(kind: BlockMaterial) {
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
+  t.wrapS = t.wrapT = RepeatWrapping;
   t.anisotropy = 4;
+  t.userData.shared = true;
+  blockTexCache[kind] = t;
   return t;
 }
 
@@ -156,6 +164,7 @@ function texture(kind: BlockMaterial) {
  * little at first and more and more as it is shot.
  */
 function crackTexture() {
+  if (crackTexCache) return crackTexCache;
   const c = document.createElement('canvas');
   c.width = c.height = TEX;
   const x = c.getContext('2d')!;
@@ -189,6 +198,8 @@ function crackTexture() {
   t.minFilter = NearestFilter;
   t.generateMipmaps = false;
   t.userData.keepFilter = true;
+  t.userData.shared = true;
+  crackTexCache = t;
   return t;
 }
 

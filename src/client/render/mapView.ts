@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { DecorDef, HouseDef, MapData, MatKind } from '../../shared/map';
+import type { BuildingDef, DecorDef, HouseDef, MapData, MatKind } from '../../shared/map';
 import { Rng } from '../../shared/math';
 import {
   crateTexture, glassFacadeTexture, groundTextures, houseFacadeTextures, officeFacadeTexture, roofTexture, windowTexture, woodTexture,
@@ -317,6 +317,7 @@ export function buildMapView(map: MapData): MapView {
         const items = list.filter((c) => c.kind === kind);
         if (!items.length) continue;
         const im = new InstancedMesh(kind === 'crate' ? crateGeo : barrelGeo, kind === 'crate' ? crateMat : barrelMat, items.length);
+        im.frustumCulled = false;
         items.forEach((c, i) => {
           sc.set(c.half[0] * 2, c.half[1] * 2, c.half[2] * 2).multiplyScalar(kind === 'crate' ? 1 : 0.5).setY(c.half[1] * 2);
           m4.compose(p.set(...c.pos), q.set(...c.quat), sc);
@@ -386,25 +387,67 @@ export function buildMapView(map: MapData): MapView {
   const officeWall = withRooms(new MeshStandardMaterial({ map: officeA, roughness: 0.85, vertexColors: true }),
     { mask: officeMask, cells: [4, 4], metres: 12, depth: 5, seed: 3, variety: 0.35, glassTint: 0.2 });
   const roofTop = triplanar(new MeshStandardMaterial({ roughness: 0.95, color: 0x9d9a93 }), groundTextures().concrete, 4);
+  const bldgsBy = new Map<string, BuildingDef[]>();
   for (const b of map.buildings) {
     const [hx, hy, hz] = b.half;
-    const g = new BoxGeometry(hx * 2, hy * 2, hz * 2);
-    const uv = g.getAttribute('uv') as BufferAttribute;
-    const F = 12;
-    const faceSize: [number, number][] = [[hz * 2, hy * 2], [hz * 2, hy * 2], [hx * 2, hz * 2], [hx * 2, hz * 2], [hx * 2, hy * 2], [hx * 2, hy * 2]];
-    for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) {
-      const i = f * 4 + v;
-      uv.setXY(i, uv.getX(i) * faceSize[f][0] / F, uv.getY(i) * faceSize[f][1] / F);
+    region(b.pos, Math.max(hx, hy, hz));
+    const k = keyOf(b.pos);
+    if (!bldgsBy.has(k)) bldgsBy.set(k, []);
+    bldgsBy.get(k)!.push(b);
+  }
+  const buildBuildings = (list: BuildingDef[]) => {
+    type BBuf = { pos: number[]; nrm: number[]; uv: number[]; col: number[] };
+    const mk = (): BBuf => ({ pos: [], nrm: [], uv: [], col: [] });
+    const tower = mk(), office = mk(), roof = mk();
+    const bq = new Quaternion(), bo = new Vector3(), bp = new Vector3(), bn = new Vector3();
+    const pushTri = (buf: BBuf, pts: [number, number, number][], uvs: [number, number][], nLocal: [number, number, number], withCol: boolean) => {
+      bn.set(nLocal[0], nLocal[1], nLocal[2]).applyQuaternion(bq);
+      for (let i = 0; i < 3; i++) {
+        bp.set(pts[i][0], pts[i][1], pts[i][2]).applyQuaternion(bq).add(bo);
+        buf.pos.push(bp.x, bp.y, bp.z);
+        buf.nrm.push(bn.x, bn.y, bn.z);
+        buf.uv.push(uvs[i][0], uvs[i][1]);
+        if (withCol) buf.col.push(col.r, col.g, col.b);
+      }
+    };
+    const pushQuad = (buf: BBuf, pts: [number, number, number][], w: number, h: number, nLocal: [number, number, number], withCol: boolean) => {
+      const F = 12;
+      const u0: [number, number] = [0, 0], u1: [number, number] = [w / F, 0];
+      const u2: [number, number] = [w / F, h / F], u3: [number, number] = [0, h / F];
+      pushTri(buf, [pts[0], pts[1], pts[2]], [u0, u1, u2], nLocal, withCol);
+      pushTri(buf, [pts[0], pts[2], pts[3]], [u0, u2, u3], nLocal, withCol);
+    };
+    for (const b of list) {
+      bq.set(...b.quat);
+      bo.set(...b.pos);
+      col.setHex(b.color);
+      const [hx, hy, hz] = b.half;
+      const wall = b.style === 'tower' ? tower : office;
+      pushQuad(wall, [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], hx * 2, hy * 2, [0, 0, 1], true);
+      pushQuad(wall, [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], hx * 2, hy * 2, [0, 0, -1], true);
+      pushQuad(wall, [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]], hz * 2, hy * 2, [1, 0, 0], true);
+      pushQuad(wall, [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]], hz * 2, hy * 2, [-1, 0, 0], true);
+      pushQuad(roof, [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]], hx * 2, hz * 2, [0, 1, 0], false);
+      pushQuad(roof, [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]], hx * 2, hz * 2, [0, -1, 0], false);
     }
-    const colors = new Float32Array(uv.count * 3);
-    col.setHex(b.color);
-    for (let i = 0; i < uv.count; i++) colors.set([col.r, col.g, col.b], i * 3);
-    g.setAttribute('color', new BufferAttribute(colors, 3));
-    const wm = b.style === 'tower' ? towerWall : officeWall;
-    const mesh = new Mesh(g, [wm, wm, roofTop, roofTop, wm, wm]);
-    mesh.position.set(...b.pos);
-    mesh.quaternion.set(...b.quat);
-    region(b.pos, Math.max(hx, hy, hz)).group.add(shadowy(mesh));
+    const toGeo = (buf: BBuf, withCol: boolean): BufferGeometry | null => {
+      if (!buf.pos.length) return null;
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(buf.pos), 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(buf.nrm), 3));
+      g.setAttribute('uv', new BufferAttribute(new Float32Array(buf.uv), 2));
+      if (withCol) g.setAttribute('color', new BufferAttribute(new Float32Array(buf.col), 3));
+      g.computeBoundingSphere();
+      return g;
+    };
+    return { tower: toGeo(tower, true), office: toGeo(office, true), roof: toGeo(roof, false) };
+  };
+  for (const [k, list] of bldgsBy) {
+    const rg = regions.get(k)!.group;
+    const g = buildBuildings(list);
+    if (g.tower) rg.add(shadowy(new Mesh(g.tower, towerWall)));
+    if (g.office) rg.add(shadowy(new Mesh(g.office, officeWall)));
+    if (g.roof) rg.add(shadowy(new Mesh(g.roof, roofTop)));
   }
 
   // --- trees and bushes, batched per region: 2.5x larger, with flared trunks, angled branches, and rich multi-layered foliage
@@ -584,7 +627,6 @@ export function buildMapView(map: MapData): MapView {
     update(time, dt) {
       for (const im of crateDirty) {
         im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
       }
       crateDirty.clear();
       water.userData.update(time);

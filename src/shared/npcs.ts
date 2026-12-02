@@ -33,6 +33,15 @@ const _up = new Vector3();
 const _fwd = new Vector3();
 const _right = new Vector3();
 const _inv = new Quaternion();
+const _thinkUp = new Vector3();
+const _thinkEye = new Vector3();
+const _thinkWorld = new Vector3();
+const _thinkWish = new Vector3();
+const _thinkLook = new Vector3();
+const _thinkAim = new Vector3();
+const _thinkRand = new Vector3();
+const _tickEye = new Vector3();
+const _tickDown = new Vector3();
 
 /**
  * City NPCs on every island: bums wander the streets, drink and leave empty bottles, pick fights with anyone
@@ -45,6 +54,9 @@ export class NpcManager {
   readonly cars: NpcCar[];
   readonly events: NpcEvent[] = [];
   readonly islands: Island[] = [];
+  private readonly islandById = new Map<string, Island>();
+  private readonly livingFighters: Target[] = [];
+  private readonly seenIds = new Set<number>();
   /** Called on the authoritative host when a gang NPC fires a gun or throws a grenade. */
   onShot?: (npcId: number, weapon: WeaponId, origin: Vector3, dir: Vector3) => void;
   private readonly rng = new Rng(31337);
@@ -87,6 +99,7 @@ export class NpcManager {
       const near = nav.edges.filter(([a, b]) => a === isl.gangHome || b === isl.gangHome).map(([a, b]) => (a === isl.gangHome ? b : a));
       isl.gangPatrol = [isl.gangHome, ...near.filter((i) => isl.street.includes(i))];
       this.islands.push(isl);
+      this.islandById.set(isl.id, isl);
       const more = def.team ? 1 : 2; // neutral faces are rougher
       for (let k = 0; k < (opts.bums ?? NPC.bumsPerIsland) * more; k++) this.npcs.push(this.create(R, world, id++, 'bum', isl, -1));
       for (let k = 0; k < (opts.gang ?? NPC.gangSize) + (more - 1) * 2; k++) this.npcs.push(this.create(R, world, id++, 'gang', isl, k));
@@ -126,7 +139,7 @@ export class NpcManager {
   }
 
   island(id: string) {
-    return this.islands.find((i) => i.id === id)!;
+    return this.islandById.get(id)!;
   }
 
   private nearestNode(isl: Island, p: Vector3) {
@@ -143,7 +156,11 @@ export class NpcManager {
   /** Somebody (player / bot) within NPC.liveRange of this NPC? */
   private watched(n: Npc) {
     const r2 = NPC.liveRange * NPC.liveRange;
-    return this.combat.targets.some((t) => t.alive && !t.npc && t.center.distanceToSquared(n.sim.state.pos) < r2);
+    const p = n.sim.state.pos;
+    for (let i = 0; i < this.livingFighters.length; i++) {
+      if (this.livingFighters[i].center.distanceToSquared(p) < r2) return true;
+    }
+    return false;
   }
 
   // --- life cycle ---------------------------------------------------------------------------------
@@ -268,8 +285,19 @@ export class NpcManager {
     this.time += dt;
     this.tickN++;
     this.traffic.tick(dt);
-    for (const isl of this.islands)
-      isl.busy = this.combat.targets.some((t) => t.alive && !t.npc && onStreets(isl, t.center));
+    const fighters = this.livingFighters;
+    fighters.length = 0;
+    for (let i = 0; i < this.combat.targets.length; i++) {
+      const t = this.combat.targets[i];
+      if (t.alive && !t.npc) fighters.push(t);
+    }
+    for (const isl of this.islands) {
+      let busy = false;
+      for (let i = 0; i < fighters.length; i++) {
+        if (onStreets(isl, fighters[i].center)) { busy = true; break; }
+      }
+      isl.busy = busy;
+    }
     const noises = this.combat.noises.splice(0);
     if (this.events.length > 64) this.events.splice(0, this.events.length - 64); // nobody draining (tests, server)
 
@@ -315,9 +343,10 @@ export class NpcManager {
       const pull = fire && (WEAPONS[n.weapons.current].auto || !n.weapons.held);
       const fired = weaponTick(n.weapons, { fire: pull, reload: false, select: n.kind === 'gang' ? 'pistol' : null }, h);
       if (fired && aim) {
-        const eye = n.sim.state.pos.clone().addScaledVector(n.target.up, EYE_OFFSET);
-        this.combat.use(fired, n.id, eye, aim, n.sim.state.vel, n.target.up.clone().negate());
-        this.onShot?.(n.id, fired, eye, aim);
+        _tickEye.copy(n.sim.state.pos).addScaledVector(n.target.up, EYE_OFFSET);
+        _tickDown.copy(n.target.up).negate();
+        this.combat.use(fired, n.id, _tickEye, aim, n.sim.state.vel, _tickDown);
+        this.onShot?.(n.id, fired, _tickEye, aim);
         n.shotsTotal++;
         if (n.kind === 'gang' && ++n.shots >= NPC.gang.burst) { n.shots = 0; n.pauseT = NPC.gang.burstPause; n.fire = 'free'; }
       }
@@ -351,11 +380,16 @@ export class NpcManager {
     const cosHalf = Math.cos((cfg.fov / 2) * Math.PI / 180);
     let best: Target | null = null;
     let bestS = 0;
-    const seen = new Set<number>();
-    for (const t of this.combat.targets) {
+    const seen = this.seenIds;
+    seen.clear();
+    const candidates = n.kind === 'gang' ? this.livingFighters : this.combat.targets;
+    const sightSq = cfg.sight * cfg.sight;
+    for (let i = 0; i < candidates.length; i++) {
+      const t = candidates[i];
       if (!this.hostile(n, t)) continue;
-      const d = eye.distanceTo(t.center);
-      if (d > cfg.sight) continue;
+      const dSq = eye.distanceToSquared(t.center);
+      if (dSq > sightSq) continue;
+      const d = Math.sqrt(dSq);
       _v.copy(t.center).sub(eye);
       _v.addScaledVector(up, -_v.dot(up));
       const alerted = (n.state === 'combat' && (!n.foe || n.foe.id === t.id)) || n.foe?.id === t.id;
@@ -365,8 +399,10 @@ export class NpcManager {
       const close = d < N.close;
       const pointBlank = d < 2.8 && Math.abs(_w.copy(t.center).sub(s.pos).dot(up)) < 2.5;
       let gain = 0;
-      const hasLos = this.combat.lineOfSight(eye, _w.copy(t.center).addScaledVector(t.up, 0.5))
-        || this.combat.lineOfSight(eye, _w.copy(t.center).addScaledVector(t.up, 0.78));
+      const hasLos = !pointBlank && (inCone || close) && (
+        this.combat.lineOfSight(eye, _w.copy(t.center).addScaledVector(t.up, 0.5))
+        || this.combat.lineOfSight(eye, _w.copy(t.center).addScaledVector(t.up, 0.78))
+      );
       if (pointBlank || ((inCone || close) && hasLos)) {
         const motion = loud ? N.run : speed > 0.5 ? N.walk : N.still;
         gain = pointBlank
@@ -395,8 +431,8 @@ export class NpcManager {
     const s = n.sim.state;
     const input = emptyInput();
     input.yaw = s.yaw;
-    const up = upOf(s.frame, new Vector3());
-    const eye = s.pos.clone().addScaledVector(up, EYE_OFFSET);
+    const up = upOf(s.frame, _thinkUp);
+    const eye = _thinkEye.copy(s.pos).addScaledVector(up, EYE_OFFSET);
     n.stateT += dt;
     n.pauseT = Math.max(0, n.pauseT - dt);
     n.grenadeT = Math.max(0, n.grenadeT - dt);
@@ -435,7 +471,10 @@ export class NpcManager {
         speed = NPC.bum.run;
         if (d > WEAPONS.fists.reach - 0.5) goal = foe.center;
         face = foe.center;
-        if (d < WEAPONS.fists.reach + 0.2 && n.lostT === 0) { fire = true; aim = foe.center.clone().addScaledVector(foe.up, 0.3); }
+        if (d < WEAPONS.fists.reach + 0.2 && n.lostT === 0) {
+          fire = true;
+          aim = _thinkAim.copy(foe.center).addScaledVector(foe.up, 0.3);
+        }
         n.status = 'драка';
       } else {
         speed = NPC.gang.run;
@@ -449,7 +488,7 @@ export class NpcManager {
         aim.sub(eye).normalize();
         const spread = n.kind === 'gang' ? NPC.gang.spread : 0.02;
         // the burst goes to the locked spot: a moving target is missed, a still one is not
-        aim.add(new Vector3(this.rng.range(-1, 1), this.rng.range(-1, 1), this.rng.range(-1, 1)).multiplyScalar(spread)).normalize();
+        aim.add(_thinkRand.set(this.rng.range(-1, 1), this.rng.range(-1, 1), this.rng.range(-1, 1)).multiplyScalar(spread)).normalize();
       }
     } else if (n.state === 'drink') {
       n.status = 'пьёт';
@@ -470,7 +509,7 @@ export class NpcManager {
       else {
         if (!n.route.length) n.route = this.newRoute(n, isl);
         const p = n.route[Math.min(n.wp, n.route.length - 1)];
-        const w = toWorld(isl, p, new Vector3());
+        const w = toWorld(isl, p, _thinkWorld);
         const last = n.wp >= n.route.length - 1;
         const dist = _v.copy(w).sub(s.pos).addScaledVector(up, -_v.dot(up)).length();
         if (dist < 1.2) {
@@ -490,7 +529,7 @@ export class NpcManager {
 
     // steering: walk to `goal`, look at `face` (or where it walks)
     moveBasis(s.frame, s.yaw, _fwd, _right);
-    const wish = new Vector3();
+    const wish = _thinkWish.set(0, 0, 0);
     if (goal) {
       wish.copy(goal).sub(s.pos);
       wish.addScaledVector(up, -wish.dot(up));
@@ -510,7 +549,7 @@ export class NpcManager {
         }
       }
     } else { n.bestDist = Infinity; n.progressT = 0; }
-    const lookDir = face ? face.clone().sub(eye) : wish.lengthSq() > 0 ? wish.clone() : null;
+    const lookDir = face ? _thinkLook.copy(face).sub(eye) : wish.lengthSq() > 0 ? _thinkLook.copy(wish) : null;
     if (lookDir && lookDir.lengthSq() > 1e-6) {
       const l = lookDir.normalize().applyQuaternion(_inv.copy(s.frame).invert());
       input.yaw = Math.atan2(-l.x, -l.z);

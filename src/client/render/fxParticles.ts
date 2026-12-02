@@ -29,6 +29,7 @@ export class FxParticles {
   private sLife: Float32Array;
   private sBase: Float32Array;
   private sNext = 0;
+  private sActive = false;
 
   private drops: Points;
   private dPos: Float32Array;
@@ -37,6 +38,7 @@ export class FxParticles {
   private dLife: Float32Array;
   private dBase: Float32Array;
   private dNext = 0;
+  private dActive = false;
 
   private puffs: Puff[] = [];
   private puffTex = pixelPuff(16);
@@ -63,6 +65,7 @@ export class FxParticles {
       size: 0.08, map: dotTex, alphaTest: 0.02, vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false,
     }));
     this.sparks.frustumCulled = false;
+    this.sparks.visible = false;
     group.add(this.sparks);
 
     const dgeo = new BufferGeometry();
@@ -76,6 +79,7 @@ export class FxParticles {
     dgeo.setAttribute('color', new BufferAttribute(this.dCol, 3));
     this.drops = new Points(dgeo, new PointsMaterial({ size: 0.12, map: dotTex, alphaTest: 0.35, vertexColors: true, transparent: true, depthWrite: false }));
     this.drops.frustumCulled = false;
+    this.drops.visible = false;
     group.add(this.drops);
 
     for (let i = 0; i < MAX_SMOKE; i++) {
@@ -119,6 +123,8 @@ export class FxParticles {
   }
 
   spark(pos: Vector3, vel: Vector3, color: Color, life: number) {
+    this.sActive = true;
+    this.sparks.visible = true;
     const i = this.sNext;
     this.sNext = (this.sNext + 1) % MAX_SPARKS;
     pos.toArray(this.sPos, i * 3);
@@ -143,6 +149,8 @@ export class FxParticles {
 
   /** Blood drops flying out of `pos` (along `dir` if given, else all round). */
   bleed(pos: Vector3, dir: Vector3 | null, n: number, speed: number, life = 0.9) {
+    this.dActive = true;
+    this.drops.visible = true;
     for (let k = 0; k < n; k++) {
       const i = this.dNext;
       this.dNext = (this.dNext + 1) % MAX_DROPS;
@@ -221,9 +229,9 @@ export class FxParticles {
     const l = this.lights.reduce((x, y) => (x.t > y.t ? x : y));
     l.t = 0;
     l.light.position.copy(pos);
-    this.burst(pos, null, 130, 16, new Color(6, 3.1, 0.95), 0.85);
-    this.burst(pos, null, 55, 9, new Color(4.5, 1.3, 0.25), 1.1);
-    this.burst(pos, null, 40, 6, new Color(0.95, 0.82, 0.68), 1.35);
+    this.burst(pos, null, 130, 16, _c.setRGB(6, 3.1, 0.95), 0.85);
+    this.burst(pos, null, 55, 9, _c.setRGB(4.5, 1.3, 0.25), 1.1);
+    this.burst(pos, null, 40, 6, _c.setRGB(0.95, 0.82, 0.68), 1.35);
     // fiery flash clouds + dark rolling smoke cloud
     for (let i = 0; i < 6; i++) {
       _d.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).multiplyScalar(radius * 0.55);
@@ -267,53 +275,69 @@ export class FxParticles {
     }
 
     // sparks
-    const g = 9;
-    for (let i = 0; i < MAX_SPARKS; i++) {
-      if (this.sLife[i] <= 0) {
-        this.sCol[i * 3] = this.sCol[i * 3 + 1] = this.sCol[i * 3 + 2] = 0;
-        continue;
+    if (this.sActive) {
+      const g = 9;
+      let anyAlive = false;
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        if (this.sLife[i] <= 0) {
+          this.sCol[i * 3] = this.sCol[i * 3 + 1] = this.sCol[i * 3 + 2] = 0;
+          continue;
+        }
+        this.sLife[i] -= dt;
+        const j = i * 3;
+        this.sVel[j] += this.down.x * g * dt;
+        this.sVel[j + 1] += this.down.y * g * dt;
+        this.sVel[j + 2] += this.down.z * g * dt;
+        const drag = 1 - 2.5 * dt;
+        this.sVel[j] *= drag;
+        this.sVel[j + 1] *= drag;
+        this.sVel[j + 2] *= drag;
+        this.sPos[j] += this.sVel[j] * dt;
+        this.sPos[j + 1] += this.sVel[j + 1] * dt;
+        this.sPos[j + 2] += this.sVel[j + 2] * dt;
+        const f = Math.max(0, this.sLife[i] / this.sBase[i * 4 + 3]);
+        this.sCol[j] = this.sBase[i * 4] * f;
+        this.sCol[j + 1] = this.sBase[i * 4 + 1] * f;
+        this.sCol[j + 2] = this.sBase[i * 4 + 2] * f;
+        if (this.sLife[i] > 0) anyAlive = true;
       }
-      this.sLife[i] -= dt;
-      const j = i * 3;
-      this.sVel[j] += this.down.x * g * dt;
-      this.sVel[j + 1] += this.down.y * g * dt;
-      this.sVel[j + 2] += this.down.z * g * dt;
-      const drag = 1 - 2.5 * dt;
-      this.sVel[j] *= drag;
-      this.sVel[j + 1] *= drag;
-      this.sVel[j + 2] *= drag;
-      this.sPos[j] += this.sVel[j] * dt;
-      this.sPos[j + 1] += this.sVel[j + 1] * dt;
-      this.sPos[j + 2] += this.sVel[j + 2] * dt;
-      const f = Math.max(0, this.sLife[i] / this.sBase[i * 4 + 3]);
-      this.sCol[j] = this.sBase[i * 4] * f;
-      this.sCol[j + 1] = this.sBase[i * 4 + 1] * f;
-      this.sCol[j + 2] = this.sBase[i * 4 + 2] * f;
+      this.sparks.geometry.attributes.position.needsUpdate = true;
+      this.sparks.geometry.attributes.color.needsUpdate = true;
+      if (!anyAlive) {
+        this.sActive = false;
+        this.sparks.visible = false;
+      }
     }
-    this.sparks.geometry.attributes.position.needsUpdate = true;
-    this.sparks.geometry.attributes.color.needsUpdate = true;
 
     // blood drops: heavier, they fall and darken (hidden by moving far away once dry)
-    for (let i = 0; i < MAX_DROPS; i++) {
-      const j = i * 3;
-      if (this.dLife[i] <= 0) {
-        if (this.dPos[j + 1] !== 1e6) { this.dPos[j] = this.dPos[j + 2] = 0; this.dPos[j + 1] = 1e6; }
-        continue;
+    if (this.dActive) {
+      let anyAlive = false;
+      for (let i = 0; i < MAX_DROPS; i++) {
+        const j = i * 3;
+        if (this.dLife[i] <= 0) {
+          if (this.dPos[j + 1] !== 1e6) { this.dPos[j] = this.dPos[j + 2] = 0; this.dPos[j + 1] = 1e6; }
+          continue;
+        }
+        this.dLife[i] -= dt;
+        this.dVel[j] += this.down.x * 16 * dt;
+        this.dVel[j + 1] += this.down.y * 16 * dt;
+        this.dVel[j + 2] += this.down.z * 16 * dt;
+        const drag = 1 - 1.2 * dt;
+        for (let a = 0; a < 3; a++) { this.dVel[j + a] *= drag; this.dPos[j + a] += this.dVel[j + a] * dt; }
+        const f = Math.max(0, this.dLife[i] / this.dBase[i * 2 + 1]);
+        const r = this.dBase[i * 2] * (0.55 + 0.45 * f);
+        this.dCol[j] = r;
+        this.dCol[j + 1] = r * 0.04;
+        this.dCol[j + 2] = r * 0.05;
+        if (this.dLife[i] > 0) anyAlive = true;
       }
-      this.dLife[i] -= dt;
-      this.dVel[j] += this.down.x * 16 * dt;
-      this.dVel[j + 1] += this.down.y * 16 * dt;
-      this.dVel[j + 2] += this.down.z * 16 * dt;
-      const drag = 1 - 1.2 * dt;
-      for (let a = 0; a < 3; a++) { this.dVel[j + a] *= drag; this.dPos[j + a] += this.dVel[j + a] * dt; }
-      const f = Math.max(0, this.dLife[i] / this.dBase[i * 2 + 1]);
-      const r = this.dBase[i * 2] * (0.55 + 0.45 * f);
-      this.dCol[j] = r;
-      this.dCol[j + 1] = r * 0.04;
-      this.dCol[j + 2] = r * 0.05;
+      this.drops.geometry.attributes.position.needsUpdate = true;
+      this.drops.geometry.attributes.color.needsUpdate = true;
+      if (!anyAlive) {
+        this.dActive = false;
+        this.drops.visible = false;
+      }
     }
-    this.drops.geometry.attributes.position.needsUpdate = true;
-    this.drops.geometry.attributes.color.needsUpdate = true;
 
     // smoke / mist puffs: drift, slow down, grow, fade
     for (const p of this.puffs) {

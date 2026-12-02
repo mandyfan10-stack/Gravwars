@@ -258,7 +258,7 @@ export class HostMatchSession {
   private createRemoteClientSim(seat: HumanLobbySeat) {
     const { R, world, map, combat, blocks } = this.deps;
     const sim = new PlayerSim(R, world, map, seat.team);
-    sim.gravity.blocks = () => blocks.blocks.values();
+    sim.gravity.blocks = () => blocks.floors;
     sim.respawn('manual');
     sim.events.length = 0;
     combat.addCharacter(sim.mover.collider);

@@ -1,15 +1,21 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
+import {
+  BoxGeometry, BufferGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  PerspectiveCamera, Quaternion, Scene, Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { upOf } from '../../shared/math';
 import { NPC, Npc, NpcCar, NpcManager } from '../../shared/npcs';
 import type { GameAssets } from './assets';
+import { bakeMeshes } from './bake';
 import { bottleMeshes } from './pickupView';
-import { PlayerModel } from './playerModel';
+import { CHAR_LOD, PlayerModel } from './playerModel';
 
 /** Bums: worn brown coat, dirt; gangs: dark clothes with a deep purple accent. */
 const LOOK = { bum: { color: 0x6a5a44, grime: 0.85 }, gang: { color: 0x4b2a5c, grime: 0 } };
 const CORPSE_TIME = 1.4;
 /** Indicators (? / !) only for NPCs this close. */
 const MARK_RANGE = 40;
+const MARK_RANGE_SQ = MARK_RANGE * MARK_RANGE;
 /** Marker height over the character's centre, m. */
 const MARK_HEIGHT = 1.15;
 const _p = new Vector3();
@@ -30,6 +36,11 @@ interface View {
   lastFrame: Quaternion;
   lastYaw: number;
   mark: HTMLElement;
+  markShown: boolean;
+  markText: string;
+  markClass: string;
+  markOpacity: string;
+  markFill: string;
 }
 
 interface CarView {
@@ -41,52 +52,95 @@ interface CarView {
 }
 
 const _carYawQ = new Quaternion();
-const _carTiltQ = new Quaternion();
 const _yAxis = new Vector3(0, 1, 0);
-const _xAxis = new Vector3(1, 0, 0);
 
-function buildCarGroup(color: number): { group: Group; bodyMat: MeshLambertMaterial; wheels: Mesh[] } {
-  const g = new Group();
-  const bodyMat = new MeshLambertMaterial({ color });
+interface CarAssets {
+  bodyGeo: BufferGeometry;
+  detailsGeo: BufferGeometry;
+  detailsMat: MeshLambertMaterial;
+  lightsGeo: BufferGeometry;
+  lightsMat: MeshBasicMaterial;
+  wheelGeo: BufferGeometry;
+  wheelMat: MeshLambertMaterial;
+}
+
+let cachedCarAssets: CarAssets | null = null;
+function getCarAssets(): CarAssets {
+  if (cachedCarAssets) return cachedCarAssets;
+
+  const chassis = new BoxGeometry(1.7, 0.55, 3.4).translate(0, -0.35, 0);
+  const cabin = new BoxGeometry(1.48, 0.5, 1.75).translate(0, 0.14, 0.15);
+  const bodyGeo = mergeGeometries([chassis, cabin], false)!;
+  chassis.dispose();
+  cabin.dispose();
+  bodyGeo.userData.shared = true;
+
   const darkMat = new MeshLambertMaterial({ color: 0x22262b });
   const glassMat = new MeshLambertMaterial({ color: 0x7ba5b8 });
+  const detailsTmp = new Group();
+  const detailPartGeos: BufferGeometry[] = [
+    new BoxGeometry(1.52, 0.36, 1.55),
+    new BoxGeometry(1.76, 0.22, 0.2),
+    new BoxGeometry(1.76, 0.22, 0.2),
+  ];
+  const glass = new Mesh(detailPartGeos[0], glassMat);
+  glass.position.set(0, 0.15, 0.15);
+  const bumperF = new Mesh(detailPartGeos[1], darkMat);
+  bumperF.position.set(0, -0.48, -1.7);
+  const bumperB = new Mesh(detailPartGeos[2], darkMat);
+  bumperB.position.set(0, -0.48, 1.7);
+  detailsTmp.add(glass, bumperF, bumperB);
+  const detailsMat = new MeshLambertMaterial({ vertexColors: true });
+  const detailsBaked = bakeMeshes(detailsTmp, detailsMat)!;
+  for (const g of detailPartGeos) g.dispose();
+  darkMat.dispose();
+  glassMat.dispose();
+  const detailsGeo = detailsBaked.geometry;
+  detailsGeo.userData.shared = true;
+  detailsMat.userData.shared = true;
+
   const headMat = new MeshBasicMaterial({ color: 0xfff3b8 });
   const tailMat = new MeshBasicMaterial({ color: 0xff4433 });
-
-  const chassis = new Mesh(new BoxGeometry(1.7, 0.55, 3.4), bodyMat);
-  chassis.position.y = -0.35;
-  g.add(chassis);
-
-  const cabin = new Mesh(new BoxGeometry(1.48, 0.5, 1.75), bodyMat);
-  cabin.position.set(0, 0.14, 0.15);
-  g.add(cabin);
-
-  const glass = new Mesh(new BoxGeometry(1.52, 0.36, 1.55), glassMat);
-  glass.position.set(0, 0.15, 0.15);
-  g.add(glass);
-
-  const bumperF = new Mesh(new BoxGeometry(1.76, 0.22, 0.2), darkMat);
-  bumperF.position.set(0, -0.48, -1.7);
-  g.add(bumperF);
-
-  const bumperB = new Mesh(new BoxGeometry(1.76, 0.22, 0.2), darkMat);
-  bumperB.position.set(0, -0.48, 1.7);
-  g.add(bumperB);
-
+  const lightsTmp = new Group();
+  const lightGeo = new BoxGeometry(0.28, 0.16, 0.08);
   for (const sx of [-0.58, 0.58]) {
-    const hl = new Mesh(new BoxGeometry(0.28, 0.16, 0.08), headMat);
+    const hl = new Mesh(lightGeo, headMat);
     hl.position.set(sx, -0.28, -1.71);
-    g.add(hl);
-    const tl = new Mesh(new BoxGeometry(0.28, 0.16, 0.08), tailMat);
+    const tl = new Mesh(lightGeo, tailMat);
     tl.position.set(sx, -0.28, 1.71);
-    g.add(tl);
+    lightsTmp.add(hl, tl);
   }
+  const lightsMat = new MeshBasicMaterial({ vertexColors: true });
+  const lightsBaked = bakeMeshes(lightsTmp, lightsMat)!;
+  lightGeo.dispose();
+  headMat.dispose();
+  tailMat.dispose();
+  const lightsGeo = lightsBaked.geometry;
+  lightsGeo.userData.shared = true;
+  lightsMat.userData.shared = true;
 
-  const wheelGeo = new CylinderGeometry(0.34, 0.34, 0.26, 12);
+  const wheelGeo = new CylinderGeometry(0.34, 0.34, 0.26, 10);
   wheelGeo.rotateZ(Math.PI / 2);
+  wheelGeo.userData.shared = true;
+  const wheelMat = new MeshLambertMaterial({ color: 0x22262b });
+  wheelMat.userData.shared = true;
+
+  cachedCarAssets = { bodyGeo, detailsGeo, detailsMat, lightsGeo, lightsMat, wheelGeo, wheelMat };
+  return cachedCarAssets;
+}
+
+function buildCarGroup(color: number): { group: Group; bodyMat: MeshLambertMaterial; wheels: Mesh[] } {
+  const a = getCarAssets();
+  const g = new Group();
+  const bodyMat = new MeshLambertMaterial({ color });
+  g.add(
+    new Mesh(a.bodyGeo, bodyMat),
+    new Mesh(a.detailsGeo, a.detailsMat),
+    new Mesh(a.lightsGeo, a.lightsMat),
+  );
   const wheels: Mesh[] = [];
   for (const [wx, wz] of [[-0.82, -1.05], [0.82, -1.05], [-0.82, 1.05], [0.82, 1.05]]) {
-    const w = new Mesh(wheelGeo, darkMat);
+    const w = new Mesh(a.wheelGeo, a.wheelMat);
     w.position.set(wx, -0.6, wz);
     g.add(w);
     wheels.push(w);
@@ -120,8 +174,13 @@ export class NpcView {
       scene.add(model.group);
       const mark = document.createElement('div');
       mark.className = 'npc-mark';
+      mark.style.display = 'none';
       layer.append(mark);
-      return { npc, model, bottle, hp: npc.target.hp, shots: 0, throws: 0, throwT: 0, corpseT: 0, lastPos: new Vector3(), lastFrame: new Quaternion(), lastYaw: 0, mark };
+      return {
+        npc, model, bottle, hp: npc.target.hp, shots: 0, throws: 0, throwT: 0, corpseT: 0,
+        lastPos: new Vector3(), lastFrame: new Quaternion(), lastYaw: 0, mark,
+        markShown: false, markText: '', markClass: 'npc-mark', markOpacity: '', markFill: '',
+      };
     });
     this.carViews = npcs.cars.map((car) => {
       const { group, bodyMat, wheels } = buildCarGroup(car.color);
@@ -131,9 +190,16 @@ export class NpcView {
   }
 
   update(dt: number, alpha: number, camera: PerspectiveCamera) {
+    const farSq = CHAR_LOD.far * CHAR_LOD.far;
     for (const cv of this.carViews) {
       const car = cv.car;
       if (car.state === 'dead') {
+        cv.group.visible = false;
+        continue;
+      }
+      if (car.prevPos.distanceToSquared(car.pos) > 36) _p.copy(car.pos);
+      else _p.lerpVectors(car.prevPos, car.pos, alpha);
+      if (_p.distanceToSquared(CHAR_LOD.eye) > farSq) {
         cv.group.visible = false;
         continue;
       }
@@ -149,8 +215,6 @@ export class NpcView {
       } else {
         cv.bodyMat.emissive.setHex(0x000000);
       }
-      if (car.prevPos.distanceToSquared(car.pos) > 36) _p.copy(car.pos);
-      else _p.lerpVectors(car.prevPos, car.pos, alpha);
       const vanishK = car.state === 'vanishing' ? Math.max(0.02, Math.min(1, car.vanishT / 1.1)) : 1;
       cv.group.position.copy(_p).addScaledVector(car.up, (car.scale * vanishK - 1) * 0.6 + (car.state === 'vanishing' ? (1 - vanishK) * 0.65 : 0));
       cv.group.scale.setScalar(car.scale * vanishK);
@@ -165,7 +229,7 @@ export class NpcView {
       const n = v.npc;
       const m = v.model;
       if (n.state === 'dead' || !n.target.alive) {
-        v.mark.style.display = 'none';
+        if (v.markShown) { v.mark.style.display = 'none'; v.markShown = false; }
         if (v.hp > 0) { v.hp = 0; v.corpseT = CORPSE_TIME; m.hit(); m.die(); }
         v.corpseT -= dt;
         m.group.visible = v.corpseT > 0;
@@ -206,17 +270,27 @@ export class NpcView {
       // suspicion marker over the head; dazed (bottle): a spinning ring of dots instead
       const a = this.npcs.awareness(n, this.playerId);
       const stun = (n.target.stun ?? 0) > 0;
-      const dist = _d.copy(_p).sub(camera.position).length();
+      if ((a < 0.08 && !stun) || _d.copy(_p).sub(camera.position).lengthSq() > MARK_RANGE_SQ) {
+        if (v.markShown) { v.mark.style.display = 'none'; v.markShown = false; }
+        continue;
+      }
       _d.copy(_p).addScaledVector(_up, MARK_HEIGHT).project(camera);
-      if ((a < 0.08 && !stun) || dist > MARK_RANGE || _d.z > 1) { v.mark.style.display = 'none'; continue; }
+      if (_d.z > 1) {
+        if (v.markShown) { v.mark.style.display = 'none'; v.markShown = false; }
+        continue;
+      }
       const hostile = n.foe?.id === this.playerId;
       // winding up at you: the "!" turns into a pulsing red warning (a burst or a grenade is coming)
       const aiming = hostile && n.fire !== 'free';
-      v.mark.style.display = '';
-      v.mark.textContent = stun ? '' : hostile ? '!' : '?';
-      v.mark.className = `npc-mark${stun ? ' stun' : aiming ? ' hostile aim' : hostile ? ' hostile' : ''}`;
-      v.mark.style.opacity = hostile || stun ? '1' : String(0.35 + a * 0.65);
-      v.mark.style.setProperty('--fill', `${Math.round(a * 100)}%`);
+      const txt = stun ? '' : hostile ? '!' : '?';
+      const cls = `npc-mark${stun ? ' stun' : aiming ? ' hostile aim' : hostile ? ' hostile' : ''}`;
+      const op = hostile || stun ? '1' : String(0.35 + a * 0.65);
+      const fill = `${Math.round(a * 100)}%`;
+      if (!v.markShown) { v.mark.style.display = ''; v.markShown = true; }
+      if (v.markText !== txt) { v.mark.textContent = txt; v.markText = txt; }
+      if (v.markClass !== cls) { v.mark.className = cls; v.markClass = cls; }
+      if (v.markOpacity !== op) { v.mark.style.opacity = op; v.markOpacity = op; }
+      if (v.markFill !== fill) { v.mark.style.setProperty('--fill', fill); v.markFill = fill; }
       v.mark.style.transform = `translate(${((_d.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-_d.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
     }
   }
