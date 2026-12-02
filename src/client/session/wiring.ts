@@ -61,7 +61,7 @@ export function wireMatchCallbacks(rt: MatchRuntime, opts: MatchSessionOptions) 
 
   match.onReviveAll = (crystalTeam) => {
     bots.reviveAll(crystalTeam);
-    if (!player.me.alive && crystalTeam === sim.team.id) {
+    if (player.death && crystalTeam === sim.team.id) {
       sim.respawn('manual');
       player.reset();
       hud.toast('Кристалл воскресил всех павших!', '#7cf5ff', 2.4);

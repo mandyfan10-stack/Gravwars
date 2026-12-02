@@ -87,7 +87,7 @@ async function main() {
   let matchSeed = 0;
   let canonicalMapTeam: TeamId = 'red';
   let skipFortTeams: TeamId[] = [];
-  let pendingNetStart = false;
+  let pendingNetSpectate: boolean | null = null;
 
   const lobby = new Lobby(settings.difficulty);
   const chat = new GameChat();
@@ -107,7 +107,7 @@ async function main() {
     start.disabled = !loaded || !!problem;
     start.textContent = loaded ? 'В бой' : 'Загрузка…';
     start.title = problem ?? '';
-    spectateBtn.disabled = !loaded;
+    spectateBtn.disabled = !loaded || (isNetworkMatch && !!problem);
   }
 
   async function launchMatch(spectate: boolean) {
@@ -224,7 +224,7 @@ async function main() {
     matchSeed = 0;
     canonicalMapTeam = 'red';
     skipFortTeams = [];
-    pendingNetStart = false;
+    pendingNetSpectate = null;
     const cleaned = sanitizeLocalLobby(lobby.config, prevId);
     lobby.config.seats = cleaned.seats;
     lobby.isNetworkClient = false;
@@ -238,14 +238,14 @@ async function main() {
 
   function attachNetLobby(transport: P2PTransport, name: string) {
     netLobby = new NetLobbyController(transport, lobby, {
-      onStartMatch: (seed, _config, _activeTeams, myId, isHost, mapTeam, skipTeams) => {
+      onStartMatch: (seed, _config, _activeTeams, myId, isHost, mapTeam, skipTeams, spectate) => {
         matchSeed = seed;
         myNetworkId = myId;
         isHostPlayer = isHost;
         canonicalMapTeam = mapTeam;
         skipFortTeams = skipTeams;
-        if (loaded) void launchMatch(false);
-        else pendingNetStart = true;
+        if (loaded) void launchMatch(spectate);
+        else pendingNetSpectate = spectate;
       },
       onPlayersChange: (players) => chat.setLobbyVisible(true, players),
       onChat: (sender, text, team) => chat.pushLobbyMessage(sender, text, team),
@@ -263,8 +263,8 @@ async function main() {
     statsHtml: () => activeSession?.statsHtml() ?? '',
     onStartMatch: (spectate) => {
       if (!loaded || launching || activeSession) return;
-      if (!spectate && isNetworkMatch && isHostPlayer && netLobby) {
-        netLobby.startMatch(backdrop.hasFreshKey ? backdrop.seed : undefined);
+      if (isNetworkMatch && isHostPlayer && netLobby) {
+        netLobby.startMatch(backdrop.hasFreshKey ? backdrop.seed : undefined, spectate);
         return;
       }
       void launchMatch(spectate);
@@ -332,7 +332,7 @@ async function main() {
   const [R, assets] = await loading;
   rapier = R;
   loadedAssets = assets;
-  const bootSeed = normalizeSeed(lobby.config.seed) ?? randomMapSeed();
+  const bootSeed = pendingNetSpectate !== null ? matchSeed : normalizeSeed(lobby.config.seed) ?? randomMapSeed();
   matchSeed = bootSeed;
   backdrop.start(assets, playerTeam(lobby.config) ?? 'red', activeTeams(lobby.config), bootSeed, lobby.config.mode ?? 'standard');
   applyToggles();
@@ -341,9 +341,9 @@ async function main() {
   resolveBootReady();
   syncStart();
 
-  if (pendingNetStart) {
-    pendingNetStart = false;
-    void launchMatch(false);
+  if (pendingNetSpectate !== null) {
+    void launchMatch(pendingNetSpectate);
+    pendingNetSpectate = null;
   }
 }
 

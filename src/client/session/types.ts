@@ -123,7 +123,7 @@ export interface MatchRuntime {
   readonly stats: MatchStats;
   readonly gui: ReturnType<typeof createDebugGui>;
   readonly keys: KeyHandler;
-  readonly netMatch: NetMatchController | null;
+  netMatch: NetMatchController | null;
   readonly ambient: Area;
   readonly ambience: Ambience;
   readonly intro: Intro;

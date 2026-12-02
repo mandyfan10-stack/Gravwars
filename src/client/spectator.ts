@@ -36,6 +36,7 @@ export class SpectatorController {
   mode: SpectatorMode = 'auto';
   private targetIdx = 0;
   private firstPerson = false;
+  private previousWheelHandler?: Input['onWheel'];
   private freeSpeed = 26;
   private readonly camPos = new Vector3(0, 40, 0);
   private readonly camLook = new Vector3(0, 0, 0);
@@ -60,6 +61,7 @@ export class SpectatorController {
   enable(initialMode?: SpectatorMode, startPos?: Vector3, startUp?: Vector3) {
     if (initialMode) this.mode = initialMode;
     if (!this.active) {
+      this.previousWheelHandler = this.input.onWheel;
       this.active = true;
       if (startPos) this.camPos.copy(startPos);
       if (startUp) {
@@ -82,7 +84,8 @@ export class SpectatorController {
   disable() {
     if (!this.active) return;
     this.active = false;
-    this.input.onWheel = () => false;
+    if (this.previousWheelHandler) this.input.onWheel = this.previousWheelHandler;
+    this.previousWheelHandler = undefined;
     this.hud.setActive(false);
   }
 

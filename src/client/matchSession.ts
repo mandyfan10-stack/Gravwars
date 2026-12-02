@@ -102,7 +102,7 @@ export class MatchSession {
     const fortifySkip = isNetworkMatch ? (skipFortTeams.length ? skipFortTeams : humanTeams(cfg)) : undefined;
     const match = new Match(R, world, map, blocks, sim.team.id, sim.mover.collider, fortifySkip);
     match.attach(combat);
-    const bots = new BotManager(R, world, map, combat, match, blocks, sim.team.id, 0, botRoster(cfg, startInSpectator));
+    const bots = new BotManager(R, world, map, combat, match, blocks, sim.team.id, 0, botRoster(cfg, startInSpectator && !isNetworkMatch));
     const pickups = new Pickups(R, world, map);
     bots.pickups = pickups;
     const npcs = new NpcManager(R, world, map, combat, pickups);
@@ -180,20 +180,6 @@ export class MatchSession {
     const botsLabel = !levels.length ? 'без ботов' : levels.length === 1 ? `боты: ${DIFFICULTY_LABEL[levels[0]].toLowerCase()}` : 'боты: разные';
 
     const local = new LocalPlayer(sim, input);
-    this.netMatch = isNetworkMatch && transport
-      ? new NetMatchController({
-          transport, lobby: cfg, isHost: isHostPlayer, myId: myNetworkId || (isHostPlayer ? 'host' : transport.myId),
-          R, world, map, sim, local, combat, blocks, props, match, bots, npcs, throws, pickups,
-          eco, pockets, player, hands, build, ui, invUi, stats, hud, fx, audio, mapView, remotePlayers, camera,
-          onHostDisconnect: () => {
-            if (document.pointerLockElement) document.exitPointerLock();
-            else input.setLocked(false);
-            onShowResult('Соединение с хостом потеряно');
-            hud.toast('Хост отключился — матч прерван', '#ff8080', 5);
-          },
-          onChat: (sender, text, team) => chat.pushMatchMessage(sender, text, team),
-        })
-      : null;
 
     const keys = createKeyHandler({
       input, sim, local, build, player, ui, inv: invUi, hands, pockets,
@@ -220,7 +206,7 @@ export class MatchSession {
       world, map, mapView, propView, sim, local, combat, blocks, props, match, bots, pickups, npcs, throws,
       fx, viewModel, outline, gizmo, hud, player, botView, remotePlayers, npcView, build, eco, cursor, ui,
       pockets, hands, invUi, hookView, deathScreen, pickupView, thrownView, grenadeWarn, fishingView, keepers,
-      generators, guide, spectator: this.spectator, stats, gui, keys, netMatch: this.netMatch, ambient,
+      generators, guide, spectator: this.spectator, stats, gui, keys, netMatch: null, ambient,
       ambience, intro, eye, baseFogDensity, myTeam, botsLabel, statsHtml: this.statsHtml,
       debugHandle: {}, disposed: false,
     });
@@ -228,6 +214,20 @@ export class MatchSession {
     (window as unknown as Record<string, unknown>).__game = rt.debugHandle;
 
     wireMatchCallbacks(rt, opts);
+    this.netMatch = rt.netMatch = isNetworkMatch && transport
+      ? new NetMatchController({
+          transport, lobby: cfg, isHost: isHostPlayer, myId: myNetworkId || (isHostPlayer ? 'host' : transport.myId),
+          R, world, map, sim, local, combat, blocks, props, match, bots, npcs, throws, pickups,
+          eco, pockets, player, hands, build, ui, invUi, stats, hud, fx, audio, mapView, remotePlayers, camera,
+          onHostDisconnect: () => {
+            if (document.pointerLockElement) document.exitPointerLock();
+            else input.setLocked(false);
+            onShowResult('Соединение с хостом потеряно');
+            hud.toast('Хост отключился — матч прерван', '#ff8080', 5);
+          },
+          onChat: (sender, text, team) => chat.pushMatchMessage(sender, text, team),
+        })
+      : null;
     bindLocalPlayerLoop(rt, opts);
 
     gameLog.setStage('prewarm-shaders');
@@ -250,6 +250,18 @@ export class MatchSession {
 
   toggleSpectate(): boolean {
     if (this.spectator.active) {
+      const { combat, player, sim, local, match, hud } = this.rt;
+      // Only a spectator who started without a body needs to spawn into the match.
+      if (!combat.targets.includes(player.me)) {
+        if (!match.ownBedAlive || match.result) {
+          hud.toast(match.result ? 'Матч уже завершён' : 'Кристалл команды разрушен — возродиться нельзя', '#ff8080', 2.4);
+          return true;
+        }
+        combat.targets.push(player.me);
+        sim.state.noclip = false;
+        sim.respawn('manual');
+        local.drainEvents();
+      }
       this.spectator.disable();
       return false;
     }

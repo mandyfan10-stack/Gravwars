@@ -27,6 +27,7 @@ export interface NetLobbyCallbacks {
     isHost: boolean,
     mapTeam: TeamId,
     skipFortTeams: TeamId[],
+    spectate: boolean,
   ) => void;
   onPlayersChange?: (players: NetworkPlayerInfo[]) => void;
   onStatusMessage?: (text: string, isError?: boolean) => void;
@@ -272,7 +273,7 @@ export class NetLobbyController {
       const seed = normalizeSeed(msg.seed) ?? DEFAULT_SEED;
       const mapTeam = msg.mapTeam ?? msg.activeTeams[0] ?? 'red';
       const skipFortTeams = msg.skipFortTeams ?? humanTeams(msg.config);
-      this.callbacks.onStartMatch(seed, msg.config, msg.activeTeams, this.myPlayerId, false, mapTeam, skipFortTeams);
+      this.callbacks.onStartMatch(seed, msg.config, msg.activeTeams, this.myPlayerId, false, mapTeam, skipFortTeams, false);
     }
   }
 
@@ -358,7 +359,7 @@ export class NetLobbyController {
   }
 
   /** Host initiates match start for everyone. */
-  startMatch(fallbackSeed?: number) {
+  startMatch(fallbackSeed?: number, spectate = false) {
     if (!this.isHost || this.matchStarted) return;
     this.matchStarted = true;
     const seed = normalizeSeed(this.lobby.config.seed) ?? normalizeSeed(fallbackSeed) ?? randomMapSeed();
@@ -378,6 +379,6 @@ export class NetLobbyController {
       },
     });
 
-    this.callbacks.onStartMatch(seed, this.lobby.config, active, this.myPlayerId, true, mapTeam, skipFortTeams);
+    this.callbacks.onStartMatch(seed, this.lobby.config, active, this.myPlayerId, true, mapTeam, skipFortTeams, spectate);
   }
 }

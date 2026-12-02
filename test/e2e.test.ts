@@ -238,7 +238,7 @@ try {
   }
 
   // 2. Two-tab P2P flow: create room, join via ?room= link, sync lobby, launch match on both tabs
-  {
+  for (const hostSpectates of [false, true]) {
     const relay = createPeerRelay();
     const hostCtx = await browser.newContext({ viewport: { width: 640, height: 360 } });
     const clientCtx = await browser.newContext({ viewport: { width: 640, height: 360 } });
@@ -287,6 +287,36 @@ try {
     await hostPage.waitForFunction(() => (document.getElementById('menu-lobby')?.textContent ?? '').includes('GuestE2E'),
       null, { timeout: 15_000 });
     check('p2p: client joins via ?room= invite link and syncs lobby seat/name with host', true);
+
+    if (hostSpectates) {
+      await hostPage.click('#menu-back-btn');
+      await hostPage.click('#spectate-btn');
+      for (const page of [hostPage, clientPage]) {
+        await page.waitForFunction(() => Boolean((window as unknown as { __game?: { ready: boolean } }).__game?.ready),
+          null, { timeout: 60_000 });
+      }
+      const readRole = () => {
+        const g = (window as unknown as { __game: any }).__game;
+        return { seed: g.map.seed, observing: g.spectator.active, alive: g.player.me.alive, noclip: g.sim.state.noclip,
+          targets: g.combat.targets.filter((t: unknown) => t === g.player.me).length, bots: g.bots.bots.length };
+      };
+      const observer = await hostPage.evaluate(readRole);
+      const guest = await clientPage.evaluate(readRole);
+      check('p2p: only the host observes, both peers use the same bot roster',
+        observer.observing && !observer.alive && observer.targets === 0 && !guest.observing
+        && observer.seed === guest.seed && guest.alive && guest.targets === 1 && observer.bots === guest.bots);
+      await hostPage.bringToFront();
+      if (!(await hostPage.locator('#spectate-btn').isVisible())) await hostPage.keyboard.press('Escape');
+      await hostPage.click('#spectate-btn');
+      const returned = await hostPage.evaluate(readRole);
+      check('spectator returns as a live combat target with collisions enabled',
+        !returned.observing && returned.alive && !returned.noclip && returned.targets === 1);
+      check('spectator match has no browser errors', !hostErrors.length && !clientErrors.length,
+        [...hostErrors, ...clientErrors].join(' | '));
+      await hostCtx.close();
+      await clientCtx.close();
+      continue;
+    }
 
     // Leave & recreate room must never leave stale ghost player seats
     await clientPage.click('#net-leave-btn');
