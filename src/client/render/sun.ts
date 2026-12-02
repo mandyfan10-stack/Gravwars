@@ -29,8 +29,8 @@ function rays(size: number, n: number, seed: number) {
     const len = size * (0.28 + rnd() * 0.22);
     const w = size * (0.004 + rnd() * 0.01);
     const grad = g.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
-    grad.addColorStop(0, 'rgba(255,240,200,0.55)');
-    grad.addColorStop(1, 'rgba(255,200,120,0)');
+    grad.addColorStop(0, 'rgba(255,248,224,0.52)');
+    grad.addColorStop(1, 'rgba(240,224,185,0)');
     g.strokeStyle = grad;
     g.lineWidth = w;
     g.beginPath();
@@ -50,7 +50,7 @@ export function createSun() {
   group.name = 'sun';
   const ball = new ShaderMaterial({
     fog: false,
-    uniforms: { time: { value: 0 }, hot: { value: new Color(3.2, 2.6, 1.6) }, warm: { value: new Color(2.4, 1.2, 0.35) } },
+    uniforms: { time: { value: 0 }, hot: { value: new Color(3.3, 3.0, 2.35) }, warm: { value: new Color(2.4, 1.65, 0.85) } },
     vertexShader: /* glsl */ `
       varying vec3 vN; varying vec3 vP; varying vec3 vView;
       void main() {
@@ -83,8 +83,8 @@ export function createSun() {
   const sphere = new Mesh(new SphereGeometry(SUN_RADIUS, 48, 24), ball);
   group.add(sphere);
 
-  const glowTex = radial(256, [[0, 'rgba(255,246,215,1)'], [0.16, 'rgba(255,220,135,0.92)'], [0.42, 'rgba(255,182,82,0.45)'], [1, 'rgba(255,150,60,0)']]);
-  const haloTex = radial(256, [[0, 'rgba(255,228,165,0.65)'], [0.45, 'rgba(245,198,120,0.22)'], [1, 'rgba(235,180,100,0)']]);
+  const glowTex = radial(256, [[0, 'rgba(255,252,238,1)'], [0.16, 'rgba(255,235,185,0.88)'], [0.42, 'rgba(245,216,155,0.38)'], [1, 'rgba(230,200,145,0)']]);
+  const haloTex = radial(256, [[0, 'rgba(250,242,220,0.5)'], [0.45, 'rgba(235,222,195,0.18)'], [1, 'rgba(220,208,185,0)']]);
   const sprite = (map: CanvasTexture, scale: number, opacity: number) => {
     const m = new SpriteMaterial({ map, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity, fog: false });
     const s = new Sprite(m);
@@ -92,8 +92,8 @@ export function createSun() {
     group.add(s);
     return s;
   };
-  const corona = sprite(glowTex, SUN_RADIUS * 7.5, 0.95);
-  const halo = sprite(haloTex, SUN_RADIUS * 28, 0.65);
+  const corona = sprite(glowTex, SUN_RADIUS * 7.5, 0.85);
+  const halo = sprite(haloTex, SUN_RADIUS * 22, 0.45);
   const rayA = sprite(rays(512, 46, 7), SUN_RADIUS * 9, 0.6);
   const rayB = sprite(rays(512, 30, 13), SUN_RADIUS * 12, 0.35);
   for (const s of [corona, halo, rayA, rayB]) s.renderOrder = 2;
@@ -110,7 +110,7 @@ export function createSun() {
       const d = tmp.copy(camera.position).length();
       const pulse = 1 + Math.sin(time * 0.7) * 0.04;
       corona.scale.setScalar(SUN_RADIUS * 6 * pulse);
-      (halo.material as SpriteMaterial).opacity = 0.55 * Math.min(1, d / 60);
+      (halo.material as SpriteMaterial).opacity = 0.45 * Math.min(1, d / 60);
     },
   };
 }

@@ -5,6 +5,7 @@ import type { PlayerSim } from '../../shared/sim';
 import { getTeam, type TeamId } from '../../shared/teams';
 import type { GameAssets } from '../render/assets';
 import { HookView } from '../render/hookView';
+import { teamOutfit } from '../render/human';
 import { type HeldItem, PlayerModel, type ModelState } from '../render/playerModel';
 
 const _vel = new Vector3();
@@ -166,7 +167,7 @@ export class RemotePlayerManager {
       let remote = this.players.get(snap.id);
       if (!remote) {
         const teamDef = getTeam(snap.team);
-        const model = new PlayerModel(this.assets, teamDef.color, toHeldItem(snap.activeWeapon), 0, 'soldier');
+        const model = new PlayerModel(this.assets, teamDef.color, toHeldItem(snap.activeWeapon), 0, teamOutfit(snap.team));
         this.group.add(model.group);
         const hookProxy: { hook: PlayerSim['hook'] } = { hook: null };
         const hookView = new HookView(this.scene, hookProxy);

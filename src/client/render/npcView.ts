@@ -1,6 +1,6 @@
 import {
   BoxGeometry, BufferGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  PerspectiveCamera, Quaternion, Scene, Vector3,
+  PerspectiveCamera, Quaternion, Scene, SphereGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { upOf } from '../../shared/math';
@@ -48,6 +48,7 @@ interface CarView {
   group: Group;
   bodyMat: MeshLambertMaterial;
   wheels: Mesh[];
+  puffs: { mesh: Mesh; mat: MeshBasicMaterial; phase: number }[];
   color: number;
 }
 
@@ -62,6 +63,7 @@ interface CarAssets {
   lightsMat: MeshBasicMaterial;
   wheelGeo: BufferGeometry;
   wheelMat: MeshLambertMaterial;
+  puffGeo: BufferGeometry;
 }
 
 let cachedCarAssets: CarAssets | null = null;
@@ -124,12 +126,14 @@ function getCarAssets(): CarAssets {
   wheelGeo.userData.shared = true;
   const wheelMat = new MeshLambertMaterial({ color: 0x22262b });
   wheelMat.userData.shared = true;
+  const puffGeo = new SphereGeometry(0.22, 6, 5);
+  puffGeo.userData.shared = true;
 
-  cachedCarAssets = { bodyGeo, detailsGeo, detailsMat, lightsGeo, lightsMat, wheelGeo, wheelMat };
+  cachedCarAssets = { bodyGeo, detailsGeo, detailsMat, lightsGeo, lightsMat, wheelGeo, wheelMat, puffGeo };
   return cachedCarAssets;
 }
 
-function buildCarGroup(color: number): { group: Group; bodyMat: MeshLambertMaterial; wheels: Mesh[] } {
+function buildCarGroup(color: number): { group: Group; bodyMat: MeshLambertMaterial; wheels: Mesh[]; puffs: CarView['puffs'] } {
   const a = getCarAssets();
   const g = new Group();
   const bodyMat = new MeshLambertMaterial({ color });
@@ -145,7 +149,15 @@ function buildCarGroup(color: number): { group: Group; bodyMat: MeshLambertMater
     g.add(w);
     wheels.push(w);
   }
-  return { group: g, bodyMat, wheels };
+  const puffs: CarView['puffs'] = [];
+  for (let i = 0; i < 4; i++) {
+    const mat = new MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.7 });
+    const mesh = new Mesh(a.puffGeo, mat);
+    mesh.visible = false;
+    g.add(mesh);
+    puffs.push({ mesh, mat, phase: i * 0.25 });
+  }
+  return { group: g, bodyMat, wheels, puffs };
 }
 
 /**
@@ -183,9 +195,9 @@ export class NpcView {
       };
     });
     this.carViews = npcs.cars.map((car) => {
-      const { group, bodyMat, wheels } = buildCarGroup(car.color);
+      const { group, bodyMat, wheels, puffs } = buildCarGroup(car.color);
       scene.add(group);
-      return { car, group, bodyMat, wheels, color: car.color };
+      return { car, group, bodyMat, wheels, puffs, color: car.color };
     });
   }
 
@@ -208,12 +220,28 @@ export class NpcView {
         cv.color = car.color;
         cv.bodyMat.color.setHex(car.color);
       }
+      const hpRatio = car.aggroMaxHp > 0 ? Math.max(0, Math.min(1, car.target.hp / car.aggroMaxHp)) : 1;
       if (car.state === 'crashing') {
-        cv.bodyMat.emissive.setHex(Math.floor(car.crashT * 16) % 2 === 0 ? 0x661a08 : 0x220500);
+        const rate = 14 + (1 - hpRatio) * 20;
+        cv.bodyMat.emissive.setHex(Math.floor(car.crashT * rate) % 2 === 0 ? 0x7a1e08 : 0x260600);
       } else if (car.state === 'vanishing') {
         cv.bodyMat.emissive.setHex(0x164a5e);
       } else {
         cv.bodyMat.emissive.setHex(0x000000);
+      }
+      // Visual-only 3D smoke & fire damage feedback on aggressive / damaged cars
+      const showSmoke = car.state === 'crashing' || (car.state === 'drive' && car.fleeT > 0);
+      for (let i = 0; i < cv.puffs.length; i++) {
+        const pf = cv.puffs[i];
+        pf.mesh.visible = showSmoke;
+        if (!showSmoke) continue;
+        pf.phase = (pf.phase + dt * (1.6 + (1 - hpRatio) * 1.4)) % 1;
+        const k = pf.phase;
+        pf.mesh.position.set(((i % 2) - 0.5) * 0.35, 0.1 + k * 1.35, -1.05 + k * 0.75);
+        pf.mesh.scale.setScalar((0.6 + k * 1.2) * (1 + (1 - hpRatio) * 0.65));
+        const fire = car.state === 'crashing' && (hpRatio < 0.32 || (hpRatio < 0.68 && i % 2 === 0));
+        pf.mat.color.setHex(fire ? (k < 0.4 ? 0xffaa2b : 0xff4c1a) : (hpRatio < 0.5 ? 0x2a2a2e : 0x777b82));
+        pf.mat.opacity = (1 - k) * (fire ? 0.9 : 0.65);
       }
       const vanishK = car.state === 'vanishing' ? Math.max(0.02, Math.min(1, car.vanishT / 1.1)) : 1;
       cv.group.position.copy(_p).addScaledVector(car.up, (car.scale * vanishK - 1) * 0.6 + (car.state === 'vanishing' ? (1 - vanishK) * 0.65 : 0));

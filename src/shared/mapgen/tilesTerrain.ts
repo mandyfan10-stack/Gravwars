@@ -6,7 +6,7 @@ import { abyssRect, pondRect } from './tilesTypes';
 /** Grass, trees, a path with benches; `pond`: a small pond with a jetty in one corner. */
 export function tilePark(b: Builder, f: Frame, rng: Rng, cx: number, cz: number, team: string, kind: 'park' | 'pond') {
   const P = pondRect(kind, cx, cz);
-  const grass = 0x6f9a45;
+  const grass = 0x5b8f48;
   // grass around the sunken pond (4 slabs leave a hole), pond bottom + water surface + stone rim
   b.span(f, cx - BLOCK, 0, cz - BLOCK, cx + BLOCK, SW, P.z0, grass, 'grass');
   b.span(f, cx - BLOCK, 0, P.z1, cx + BLOCK, SW, cz + BLOCK, grass, 'grass');
@@ -17,14 +17,14 @@ export function tilePark(b: Builder, f: Frame, rng: Rng, cx: number, cz: number,
   // Water sits strictly inside the 0.30 m stone rim so it never Z-fights with the outer rim faces.
   b.span(f, P.x0 + 0.3, -0.26, P.z0 + 0.3, P.x1 - 0.3, -0.25, P.z1 - 0.3, 0x3f9fb0, 'water', false);
   for (const s of [-1, 1]) {
-    b.block(f, px, -0.9, pz + s * (phz - 0.15), phx, 0.55, 0.15, 0xb8ae98, 'stone');
-    b.block(f, px + s * (phx - 0.15), -0.9, pz, 0.15, 0.55, phz - 0.3, 0xb8ae98, 'stone');
+    b.block(f, px, -0.9, pz + s * (phz - 0.15), phx, 0.55, 0.15, 0xb5b3aa, 'stone');
+    b.block(f, px + s * (phx - 0.15), -0.9, pz, 0.15, 0.55, phz - 0.3, 0xb5b3aa, 'stone');
   }
   b.data.ponds.push({ team, pos: f.p(px, -0.25, pz), up: f.up(), quat: f.rot(0), half: [phx, phz] });
   // wooden jetty for fishing
   b.span(f, P.x0 - 0.2, -0.15, pz - 0.8, P.x0 + 2.6, 0.05, pz + 0.8, 0x8a6240, 'wood');
   // path, benches, trees and bushes
-  b.span(f, cx - BLOCK, SW, cz - 9.4, cx + BLOCK, SW + 0.03, cz - 7.6, 0xd9ccaf, 'paving', false);
+  b.span(f, cx - BLOCK, SW, cz - 9.4, cx + BLOCK, SW + 0.03, cz - 7.6, 0xcac6ba, 'paving', false);
   for (const x of [-6, 0, 6]) bench(b, f, cx + x, cz - 10.4, 0);
   const blocked = (x: number, z: number) =>
     (x > P.x0 - 1.8 && x < P.x1 + 1.8 && z > P.z0 - 1.8 && z < P.z1 + 1.8) // pond + jetty
@@ -57,8 +57,8 @@ export function tilePlaza(b: Builder, f: Frame, rng: Rng, cx: number, cz: number
   }
   // kiosk you can walk into
   const k = f.sub(cx + 8, SW, cz, -Math.PI / 2);
-  b.span(k, -1.7, 0, -1.2, 1.7, 2.6, -1.0, 0xe9e1cc, 'plaster');
-  for (const s of [-1, 1]) b.span(k, s * 1.6 - 0.1, 0, -1.0, s * 1.6 + 0.1, 2.6, 1.2, 0xe9e1cc, 'plaster');
+  b.span(k, -1.7, 0, -1.2, 1.7, 2.6, -1.0, 0xe6e2d8, 'plaster');
+  for (const s of [-1, 1]) b.span(k, s * 1.6 - 0.1, 0, -1.0, s * 1.6 + 0.1, 2.6, 1.2, 0xe6e2d8, 'plaster');
   b.span(k, -1.8, 2.6, -1.4, 1.8, 2.8, 1.5, 0x3a78b8, 'paint');
   b.span(k, -1.5, 0, 0.6, 1.5, 1.0, 0.9, 0x5c5f63, 'metal');
   if (rng.chance(0.6)) busStop(b, f, cx + rng.pick([-4, 4]), cz - BLOCK + 0.9, Math.PI);
@@ -67,7 +67,7 @@ export function tilePlaza(b: Builder, f: Frame, rng: Rng, cx: number, cz: number
 /** Green moss river/pond covering most of the block, crossed by a grand pedestrian arched bridge (fishable). */
 export function tileGreenPond(b: Builder, f: Frame, rng: Rng, cx: number, cz: number, team: string) {
   const P = pondRect('greenpond', cx, cz);
-  const moss = 0x548342;
+  const moss = 0x488244;
   b.span(f, cx - BLOCK, 0, cz - BLOCK, cx + BLOCK, SW, P.z0, moss, 'grass');
   b.span(f, cx - BLOCK, 0, P.z1, cx + BLOCK, SW, cz + BLOCK, moss, 'grass');
   b.span(f, cx - BLOCK, 0, P.z0, P.x0, SW, P.z1, moss, 'grass');
@@ -76,8 +76,8 @@ export function tileGreenPond(b: Builder, f: Frame, rng: Rng, cx: number, cz: nu
   b.span(f, P.x0, -1.05, P.z0, P.x1, -0.95, P.z1, 0x3d4a34, 'dirt');
   b.span(f, P.x0 + 0.3, -0.24, P.z0 + 0.3, P.x1 - 0.3, -0.22, P.z1 - 0.3, 0x388854, 'water', false); // green water
   for (const s of [-1, 1]) {
-    b.block(f, px, -0.95, pz + s * (phz - 0.15), phx, 0.58, 0.15, 0x8d8876, 'stone');
-    b.block(f, px + s * (phx - 0.15), -0.95, pz, 0.15, 0.58, phz - 0.3, 0x8d8876, 'stone');
+    b.block(f, px, -0.95, pz + s * (phz - 0.15), phx, 0.58, 0.15, 0x8a8b84, 'stone');
+    b.block(f, px + s * (phx - 0.15), -0.95, pz, 0.15, 0.58, phz - 0.3, 0x8a8b84, 'stone');
   }
   b.data.ponds.push({ team, pos: f.p(px, -0.22, pz), up: f.up(), quat: f.rot(0), half: [phx, phz] });
   // Big arched timber & stone pedestrian bridge spanning east-west across the pond

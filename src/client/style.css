@@ -3,6 +3,7 @@
    Inter everywhere, game-icons.net icons. */
 :root {
   --red: #ff3b3b; --blue: #3b6bff; --green: #3bff6b; --yellow: #ffd23b; --purple: #b85cff; --aqua: #2ff3e0; --pink: #ff4fd8;
+  --team-c: #ff3b3b;
   --ink: rgba(14, 16, 22, .62); --line: rgba(255, 255, 255, .14); --muted: rgba(255, 255, 255, .62);
   --cash: #e2c27a; --crystal: #8fdcf0; --hp: #fff;
   --shadow: 0 1px 2px rgba(0, 0, 0, .75), 0 0 8px rgba(0, 0, 0, .35);
@@ -122,15 +123,30 @@ body.debug #info, body.debug #speed { display: block; }
 #guard { font: 600 11px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; color: #fff; opacity: .8; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
 #hp-bar { height: 100%; width: 100%; background: var(--hp); transition: width .15s, background .2s; }
 
-#hotbar { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 4px; align-items: flex-end; }
-#hotbar .slot { position: relative; display: grid; place-items: center; width: 50px; height: 46px; border-radius: 3px; background: var(--ink);
-  border: 1px solid transparent; color: rgba(255, 255, 255, .5); font-size: 26px; text-shadow: none; transition: color .12s, border-color .12s; }
+#hotbar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 5px; align-items: flex-end;
+  padding: 6px 8px; border-radius: 10px; background: rgba(12, 14, 19, .45); border: 1px solid rgba(255, 255, 255, .1); backdrop-filter: blur(6px); }
+#hotbar .slot { position: relative; display: grid; place-items: center; width: 46px; height: 44px; border-radius: 6px; background: rgba(18, 21, 28, .78);
+  border: 1.5px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .62); font-size: 22px; text-shadow: none; transform-origin: bottom center;
+  transition: width .2s cubic-bezier(.22, 1, .36, 1), height .2s cubic-bezier(.22, 1, .36, 1), transform .2s cubic-bezier(.22, 1, .36, 1),
+    font-size .2s cubic-bezier(.22, 1, .36, 1), border-color .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease, opacity .18s ease; }
+#hotbar .slot .slot-body { display: contents; }
 #hotbar .slot.empty { opacity: .45; }
-#hotbar .slot.on { border-color: rgba(255, 255, 255, .85); color: #fff; }
+#hotbar .slot.near-2 { width: 49px; height: 47px; font-size: 24px; border-color: color-mix(in srgb, var(--team-c) 26%, rgba(255, 255, 255, .16)); }
+#hotbar .slot.near-1 { width: 54px; height: 52px; font-size: 27px; transform: translateY(-3px); color: rgba(255, 255, 255, .9);
+  border-color: color-mix(in srgb, var(--team-c) 52%, rgba(255, 255, 255, .24));
+  background: color-mix(in srgb, var(--team-c) 12%, rgba(18, 21, 28, .85));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--team-c) 22%, transparent); }
+#hotbar .slot.on { width: 64px; height: 60px; font-size: 32px; transform: translateY(-7px); color: #fff; z-index: 2;
+  border-color: var(--team-c);
+  background: color-mix(in srgb, var(--team-c) 22%, rgba(18, 21, 28, .92));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--team-c) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--team-c) 25%, transparent); }
 #hud #hotbar .slot .ic { filter: none; }
 @media (max-width: 1060px) {
   #hp .bar { width: 96px; }
-  #hotbar .slot { width: 42px; height: 40px; font-size: 22px; }
+  #hotbar .slot { width: 40px; height: 38px; font-size: 20px; }
+  #hotbar .slot.near-2 { width: 43px; height: 41px; font-size: 21px; }
+  #hotbar .slot.near-1 { width: 47px; height: 45px; font-size: 24px; }
+  #hotbar .slot.on { width: 55px; height: 52px; font-size: 28px; }
 }
 
 #weapon { position: absolute; right: 24px; bottom: 26px; display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 12px; max-width: min(270px, 24vw); text-align: right; }
@@ -281,21 +297,29 @@ button.x.hover { background: rgba(255, 255, 255, .12); color: #fff; }
 #shop .details .why.owned { color: #9be3b4; }
 #shop .keys { display: flex; align-items: center; gap: 5px; margin-left: 16px; white-space: nowrap; }
 
-#inv { width: 696px; }
-#inv .cols { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
-#inv .grid { display: grid; grid-template-columns: repeat(9, 44px); gap: 5px; margin-bottom: 12px; }
-#inv .cell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 5px;
-  background: rgba(255, 255, 255, .04); font-size: 22px; transition: border-color .1s, background .1s; contain: layout style; }
+#inv { width: 716px; }
+#inv .cols { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: start; }
+#inv .grid { display: grid; grid-template-columns: repeat(9, 44px); gap: 6px; padding: 6px 4px; margin-bottom: 10px; }
+#inv .cell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 1.5px solid rgba(255, 255, 255, .14); border-radius: 6px;
+  background: rgba(255, 255, 255, .04); font-size: 22px; transform-origin: center; contain: layout style;
+  transition: transform .2s cubic-bezier(.22, 1, .36, 1), border-color .18s ease, background .18s ease, box-shadow .18s ease, color .18s ease; }
 #inv .cell .slot-body { display: contents; }
 #inv .grid.bar .cell { background: rgba(255, 255, 255, .08); }
 #inv .cell.empty { color: transparent; }
-#inv .cell.hover { border-color: rgba(143, 220, 240, .85); background: rgba(143, 220, 240, .14); }
+#inv .cell.near-2 { transform: scale(1.04); border-color: color-mix(in srgb, var(--team-c) 28%, rgba(255, 255, 255, .18)); }
+#inv .cell.near-1 { transform: scale(1.10); border-color: color-mix(in srgb, var(--team-c) 55%, rgba(255, 255, 255, .28)); z-index: 1;
+  background: color-mix(in srgb, var(--team-c) 13%, rgba(255, 255, 255, .06));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--team-c) 22%, transparent); }
+#inv .cell.sel { transform: scale(1.22); border-color: var(--team-c); color: #fff; z-index: 3;
+  background: color-mix(in srgb, var(--team-c) 24%, rgba(20, 22, 30, .9));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--team-c) 52%, transparent), inset 0 0 8px color-mix(in srgb, var(--team-c) 28%, transparent); }
+#inv .cell.hover:not(.sel) { border-color: color-mix(in srgb, var(--team-c) 75%, #fff); background: color-mix(in srgb, var(--team-c) 16%, rgba(255, 255, 255, .08)); }
 #inv .cell.carry { border-color: #fff; border-style: dashed; opacity: .55; }
 #inv .cell kbd, #hotbar .slot kbd { position: absolute; left: 3px; top: 2px; min-width: 0; height: auto; padding: 0; border: 0; background: none; font-size: 9px; color: var(--muted); }
 #inv .cell b, #hotbar .slot b { position: absolute; right: 3px; bottom: 1px; font: 700 11px var(--display); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .9); }
 #inv aside { width: 256px; height: 356px; overflow-y: auto; display: flex; flex-direction: column; padding-left: 16px; border-left: 1px solid rgba(255, 255, 255, .12); font-size: 12px; line-height: 1.45; }
 #inv aside h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font: 700 14px var(--display); }
-#inv aside h4 .ic { font-size: 18px; color: #8fdcf0; }
+#inv aside h4 .ic { font-size: 18px; color: var(--team-c); }
 #inv aside p { margin: 0 0 6px; }
 #inv .dim { color: var(--muted); }
 #inv footer kbd { min-width: 16px; height: 16px; font-size: 10px; }
@@ -571,11 +595,13 @@ body.spectating #crosshair, body.spectating #hotbar, body.spectating #weapon, bo
 .mode-pill:hover { border-color: rgba(143, 220, 240, .45); background: rgba(255, 255, 255, .07); }
 .mode-pill.on { border-color: #8fdcf0; background: rgba(143, 220, 240, .16); box-shadow: 0 0 16px rgba(143, 220, 240, .18); }
 .mode-pill.on b { color: #b8f2ff; }
-.lobby .teams { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.lobby .teams { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .lobby .team { padding: 10px 0 0; border-top: 2px solid var(--c); }
 .lobby .team.off { border-top-color: var(--line); }
 .lobby .team.off h3 { color: var(--muted); }
 .lobby h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font: 600 13px var(--display); color: #fff; }
+.lobby .team-faction { margin: -4px 0 8px 15px; font-size: 11px; color: color-mix(in srgb, var(--c) 72%, #d8e2ee); letter-spacing: .02em; }
+.lobby .team.off .team-faction { color: var(--muted); opacity: .7; }
 .lobby h3 i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .lobby h3 small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 11px; }
 .lobby ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
@@ -611,7 +637,7 @@ body.spectating #crosshair, body.spectating #hotbar, body.spectating #weapon, bo
 .lobby .ext-item { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
 .lobby .ext-item span { display: flex; justify-content: space-between; color: rgba(255, 255, 255, .88); }
 .lobby .ext-item input { width: 100%; accent-color: #ff9f43; }
-@media (max-width: 1180px) { .lobby .teams { grid-template-columns: repeat(3, 1fr); } .lobby .extreme-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 1180px) { .lobby .teams { grid-template-columns: repeat(2, 1fr); } .lobby .extreme-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 900px) { .lobby .teams { grid-template-columns: repeat(2, 1fr); } .lobby { width: auto; } }
 
 /* ---------------- building the world, the intro */
@@ -707,7 +733,6 @@ body.intro #hud { visibility: hidden; }
 #inv .stat-list { margin: 8px 0 10px; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 12px; }
 #inv .stat-list dt { color: var(--muted); }
 #inv .stat-list dd { margin: 0; font-weight: 600; color: #fff; text-align: right; }
-#inv .cell.sel { border-color: #6ef0ff; box-shadow: inset 0 0 0 1px #6ef0ff; }
 
 /* Center-screen Jetpack Charge & Fuel Telemetry Gauge */
 body.dead #jetpack-center, body.spectating #jetpack-center,

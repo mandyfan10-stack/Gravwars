@@ -121,9 +121,9 @@ export class Graphics {
   private readonly space: ReturnType<typeof createSpace>;
   private readonly sunView: ReturnType<typeof createSun>;
   private sunVisible = true;
-  private readonly hemi = new HemisphereLight(0xfff0d4, 0x9b8665, 0.65);
-  private readonly sun = new DirectionalLight(0xffe6b8, 2.65);
-  private readonly fill = new DirectionalLight(0xebd8b5, 0.75);
+  private readonly hemi = new HemisphereLight(0xebe6dc, 0x7a7468, 0.76);
+  private readonly sun = new DirectionalLight(0xfff1d6, 2.55);
+  private readonly fill = new DirectionalLight(0xc8d2dc, 0.65);
 
   constructor(canvas: HTMLCanvasElement) {
     // the 3D frame is drawn off-screen (no MSAA there: crisp pixels); the canvas itself only gets the blow-up + HUD gizmo
@@ -137,8 +137,8 @@ export class Graphics {
 
     const scene = this.scene;
     scene.background = new Color(HAZE);
-    // warm golden air inside the cube: far faces and skybox blend into the warm haze
-    scene.fog = new FogExp2(HAZE, 0.0024);
+    // crisp daylight air inside the cube: far faces and skybox blend into the fresh blue haze
+    scene.fog = new FogExp2(HAZE, 0.0021);
 
     // image-based lighting from the (sunless) haze dome: soft warm ambient + reflections for glass/water
     {

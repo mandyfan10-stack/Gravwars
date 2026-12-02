@@ -211,6 +211,10 @@ export interface NpcCar {
   fleeT: number;
   /** Number of road segments left before the car magically vanishes at an island border node. */
   stepsLeft: number;
+  /** Health pool assigned once the car enters aggressive crashing state. */
+  aggroMaxHp: number;
+  /** Time spent barely moving while cruising (triggers reroute). */
+  stuckT: number;
 }
 
 /** For the client: telegraphs (sound) and throws. */

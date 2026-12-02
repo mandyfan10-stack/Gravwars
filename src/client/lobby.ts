@@ -199,7 +199,7 @@ export class Lobby {
     const client = this.isNetworkClient;
     const modesHtml = `<div class="mode-bar">`
       + ([
-        ['standard', 'Классика', '6 граней · до 5 команд'],
+        ['standard', 'Классика', '6 граней · до 4 команд'],
         ['duel', 'Дуэль', '4 острова · 2 базы друг напротив друга'],
         ['skirmish', 'Схватка', '2 острова близко · 3 тайла · беспл. оружие'],
         ['sandbox', 'Песочница', 'Одному · без ограничений'],
@@ -230,12 +230,12 @@ export class Lobby {
         }
         return `<li class="seat free"><button data-act="bot" ${at}>+ бот</button><button data-act="sit" ${at}>сесть</button></li>`;
       }).join('');
-      return `<section class="team${active.has(t.id) ? '' : ' off'}" style="--c:${hex(t.color)}"><h3><i></i>${t.name}<small>${n ? `${n} из ${seatCount}` : 'нет острова'}</small></h3><ol>${rows}</ol></section>`;
+      return `<section class="team${active.has(t.id) ? '' : ' off'}" style="--c:${hex(t.color)}"><h3><i></i>${t.name}<small>${n ? `${n} из ${seatCount}` : 'нет острова'}</small></h3><div class="team-faction">${t.faction}</div><ol>${rows}</ol></section>`;
     }).join('');
     const problem = this.problem;
     const headerNote = client
       ? 'Настройки матча задаёт хост. Выбери свободную команду или место.'
-      : 'До 5 команд · Команда без игроков не получает острова · Клик по боту — сложность.';
+      : 'До 4 команд · Команда без игроков не получает острова · Клик по боту — сложность.';
     const quickBtns = client
       ? ''
       : `<div class="quick"><button data-act="fill2">По 2 бота</button><button data-act="fill">Полные команды</button><button data-act="clear">Убрать ботов</button></div>`;

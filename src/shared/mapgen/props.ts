@@ -13,12 +13,12 @@ export const BLOCK = 12;
 /** Storey height = one build level. */
 export const STOREY = 3;
 
-export const WALL_COLORS = [0xe8dcc0, 0xdcc9a0, 0xe3b48f, 0xc98f6e, 0x9fc4b8, 0x7fb0a8, 0xb9c98f, 0xe6d27a, 0xd99a8a, 0xcfd3cf, 0xa9c2d6];
+export const WALL_COLORS = [0xe4e0d6, 0xd8d3c6, 0xe2c7aa, 0xc9967a, 0x97b7ad, 0x82a3a6, 0xadc094, 0xdccf9c, 0xd4968c, 0xccceca, 0xa2b6c9];
 export const ROOF_COLORS = [0xc8643a, 0xb5532f, 0xd47a45, 0xa94a30, 0xc06a48, 0x9c5a3c];
 export const CAR_COLORS = [0xd9d9d9, 0x2a2a2e, 0xb3261e, 0x2b5cad, 0xe0b020, 0x3a7d44, 0x8a8f99, 0xf2f2f2];
 export const BUS_COLORS = [0xd8a531, 0x3a78b8, 0xc4442f, 0x3f8f5a];
 export const CONTAINER_COLORS = [0xb5482f, 0x2f6fa3, 0x3f7f4a, 0xc58b2a, 0x7a7f86];
-export const FRAME_COLORS = [0xd8cdb6, 0xc9c0ad, 0xbfc6c4, 0xd2c2a4, 0xb8bcc2, 0x9a9da2];
+export const FRAME_COLORS = [0xd6d2c7, 0xc7c4ba, 0xbcc1c0, 0xcfcbc0, 0xb6b8bc, 0x989b9e];
 export const GLASS_COLORS = [0x6f9fb4, 0x7fa7a0, 0x8e9fb8, 0x5f8a9e, 0x9ab3b8];
 export const CRATE_COLORS = [0xa0764a, 0x8f6a42, 0xb08458, 0x7d5b3a];
 
@@ -105,6 +105,13 @@ export function pipe(b: Builder, f: Frame, a: V3, c: V3, r: number, color = 0x8a
     pts.push(A.clone().add(o).toArray(), B.clone().add(o).toArray());
   }
   b.hull(f, pts, color, 'metal', collide);
+}
+
+/** Sagging overhead power cable between two local points (non-colliding). */
+export function wire(b: Builder, f: Frame, a: V3, c: V3, sag = 0.45) {
+  const mid: V3 = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2 - sag, (a[2] + c[2]) / 2];
+  pipe(b, f, a, mid, 0.025, 0x222428, false);
+  pipe(b, f, mid, c, 0.025, 0x222428, false);
 }
 
 /** Shipping container, 6 m long along local Z after yaw. */

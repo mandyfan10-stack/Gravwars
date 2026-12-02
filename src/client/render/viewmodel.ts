@@ -5,6 +5,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ITEM_ORDER, ItemId } from '../../shared/economy';
+import type { TeamId } from '../../shared/teams';
 import type { WeaponId } from '../../shared/weapons';
 import type { GameAssets } from './assets';
 import { crossbowModel, GunModel, hookGunModel, launcherModel, pistolModel, revolverModel, rifleModel, shotgunModel } from './guns';
@@ -18,8 +19,8 @@ const RIFLE_ROT = [0.02, 0.05, -0.04] as const;
 const RIFLE_OFFSET = new Vector3(-0.03, 0.055, 0.16);
 /** Spade rest pitch (blade up); the dig swing rotates around it. */
 const SHOVEL_TILT = 0.7;
-const PISTOL_ROT = [0.03, 0.08, -0.03] as const;
-const PISTOL_OFFSET = new Vector3(-0.13, 0.1, 0.02);
+const PISTOL_ROT = [0.02, 0.04, -0.02] as const;
+const PISTOL_OFFSET = new Vector3(-0.085, 0.085, 0.045);
 const REVOLVER_OFFSET = new Vector3(-0.12, 0.1, 0.02);
 /** The shotgun sits like the rifle; the launcher rides higher on the shoulder, the hook gun is held out one-handed. */
 const SHOTGUN_OFFSET = new Vector3(-0.03, 0.06, 0.16);
@@ -108,8 +109,8 @@ export class ViewModel {
   /** Barrel tip in the rifle group's space. */
   private muzzle = new Vector3();
   private flashLight = new PointLight(0xffc070, 0, 3, 2);
-  private sun = new DirectionalLight(0xffeccc, 2.2);
-  private hemi = new HemisphereLight(0xfff1dc, 0x6a5a48, 0.7);
+  private sun = new DirectionalLight(0xfff2dc, 2.25);
+  private hemi = new HemisphereLight(0xebe6dc, 0x686258, 0.78);
   private recoilK = 0;
   private flashT = 1;
   private guns!: Record<Gun, GunModel>;
@@ -122,12 +123,17 @@ export class ViewModel {
   private lower = 0;
   current: WeaponId = 'fists';
 
-  constructor(teamColor: number, assets: GameAssets) {
+  constructor(teamColor: number, assets: GameAssets, teamId: TeamId = 'red') {
     void assets;
-    // the soldier's outfit (see human.ts): dark tactical gloves, softshell sleeves in the team colour
-    const skinM = new MeshStandardMaterial({ color: 0x232527, roughness: 0.75 });
-    const sleeveM = new MeshStandardMaterial({ color: new Color(teamColor).multiplyScalar(0.72), roughness: 0.8 });
-    const cuffM = new MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.7 });
+    const look = {
+      red: { hand: 0x1c1e22, sleeve: 0xc62424, cuff: 0xe8d44d, leg: 0x25282e, boot: 0x16171a, sole: 0xe8d44d, rough: 0.78 },
+      blue: { hand: 0xd8a886, sleeve: 0xf0f2f6, cuff: 0x225ce6, leg: 0x161d2e, boot: 0x101216, sole: 0x1c1e24, rough: 0.65 },
+      green: { hand: 0x2b753a, sleeve: 0x5fa858, cuff: 0x287c3a, leg: 0x287c3a, boot: 0x1c4a26, sole: 0x15361c, rough: 0.85 },
+      yellow: { hand: 0xe0b52c, sleeve: 0xd8a886, cuff: 0x7c6136, leg: 0x8c6d1f, boot: 0x3d2a1a, sole: 0x261a10, rough: 0.75 },
+    }[teamId];
+    const skinM = new MeshStandardMaterial({ color: look.hand, roughness: look.rough });
+    const sleeveM = new MeshStandardMaterial({ color: look.sleeve, roughness: look.rough });
+    const cuffM = new MeshStandardMaterial({ color: look.cuff, roughness: 0.65 });
     const sleeveGeo = new CylinderGeometry(0.046, 0.054, 0.34, 14).rotateX(Math.PI / 2);
     /** A gloved hand closed around something, its forearm going back (+Z) and down out of the screen. */
     const hand = (x: number, y: number, z: number, rx: number, ry: number, rz: number) => {
@@ -172,11 +178,11 @@ export class ViewModel {
     this.flashLight.position.copy(this.muzzle);
     this.rifle.add(this.flashLight);
 
-    // pistol: two-handed grip, the left hand wraps under the right one
+    // pistol: balanced two-handed grip, left palm cradling the right wrist and trigger guard
     const pistolGun = pistolModel();
     pistolGun.root.rotation.set(...PISTOL_ROT);
     pistolGun.root.position.copy(PISTOL_OFFSET);
-    pistolGun.root.add(hand(0.004, -0.045, 0.02, 0.35, 0, 0), hand(-0.03, -0.06, 0.0, 0.5, 0.45, 0.4));
+    pistolGun.root.add(hand(0.004, -0.042, 0.018, 0.34, 0, 0), hand(-0.024, -0.052, -0.004, 0.46, 0.42, 0.34));
     pistolGun.root.updateMatrix();
     this.pistolMuzzle.copy(pistolGun.muzzle).applyMatrix4(pistolGun.root.matrix);
     this.pistol.add(pistolGun.root);
@@ -241,16 +247,25 @@ export class ViewModel {
       crossbow: at(xbowGun),
     };
 
-    // the kicking leg: trousers in the team colour, a heavy boot; it lives below the screen until a kick
-    const legM = new MeshStandardMaterial({ color: new Color(teamColor).multiplyScalar(0.45), roughness: 0.85 });
-    const bootM = new MeshStandardMaterial({ color: 0x1d1b19, roughness: 0.6 });
+    // the kicking leg: faction trousers and boot; it lives below the screen until a kick
+    const legM = new MeshStandardMaterial({ color: look.leg, roughness: 0.85 });
+    const bootM = new MeshStandardMaterial({ color: look.boot, roughness: 0.55 });
     const shin = new Mesh(new CylinderGeometry(0.075, 0.09, 0.55, 14), legM);
     shin.position.y = 0.3;
     const boot = new Mesh(new RoundedBoxGeometry(0.15, 0.13, 0.3, 3, 0.04), bootM);
     boot.position.set(0, 0.0, -0.06);
-    const sole = new Mesh(new RoundedBoxGeometry(0.16, 0.035, 0.32, 2, 0.012), new MeshStandardMaterial({ color: 0x3a3631, roughness: 0.9 }));
+    const sole = new Mesh(new RoundedBoxGeometry(0.16, 0.035, 0.32, 2, 0.012), new MeshStandardMaterial({ color: look.sole, roughness: 0.85 }));
     sole.position.set(0, -0.07, -0.06);
     this.leg.add(shin, boot, sole);
+    if (teamId === 'red') {
+      const stripe = new Mesh(new CylinderGeometry(0.088, 0.09, 0.05, 14), cuffM);
+      stripe.position.y = 0.18;
+      this.leg.add(stripe);
+    } else if (teamId === 'green') {
+      const bootCollar = new Mesh(new CylinderGeometry(0.084, 0.088, 0.22, 14), bootM);
+      bootCollar.position.y = 0.14;
+      this.leg.add(bootCollar);
+    }
     this.leg.visible = false;
 
     // grenade + shovel: chunky low-poly in the Kenney palette (flat shaded, bevelled), team-coloured accents
@@ -296,25 +311,38 @@ export class ViewModel {
     this.shovel.position.set(0.1, -0.08, 0.05);
     this.shovel.scale.setScalar(0.8);
 
-    // fists: gloved, the same sleeves as on the gun
+    // fists: sculpted knuckles, curled fingers, tucked thumb, and asymmetric boxing guard pose
     for (const side of [-1, 1]) {
       const hand = new Group();
-      const fist = new Mesh(new RoundedBoxGeometry(0.082, 0.07, 0.09, 3, 0.026), skinM);
-      // curled fingers: a rounded roll under the knuckles
-      const fingers = new Mesh(new CylinderGeometry(0.022, 0.022, 0.08, 10).rotateZ(Math.PI / 2), skinM);
-      fingers.position.set(0, -0.03, -0.035);
-      const thumb = new Mesh(new RoundedBoxGeometry(0.028, 0.026, 0.06, 2, 0.011), skinM);
-      thumb.position.set(-side * 0.04, -0.022, -0.01);
-      const cuff = new Mesh(new CylinderGeometry(0.046, 0.048, 0.045, 12).rotateX(Math.PI / 2), cuffM);
-      cuff.position.set(0, -0.006, 0.065);
+      const metacarpal = new Mesh(new RoundedBoxGeometry(0.078, 0.064, 0.082, 3, 0.022), skinM);
+      for (let k = 0; k < 4; k++) {
+        const kx = (k - 1.5) * 0.0185;
+        const kn = new Mesh(new RoundedBoxGeometry(0.017, 0.022, 0.024, 2, 0.008), skinM);
+        kn.position.set(kx, 0.012, -0.038);
+        hand.add(kn);
+      }
+      const fingers = new Mesh(new RoundedBoxGeometry(0.074, 0.036, 0.042, 2, 0.014), skinM);
+      fingers.position.set(0, -0.026, -0.03);
+      fingers.rotation.x = 0.25;
+      const thumb = new Mesh(new RoundedBoxGeometry(0.026, 0.024, 0.058, 2, 0.01), skinM);
+      thumb.position.set(-side * 0.036, -0.018, -0.014);
+      thumb.rotation.set(0.18, side * 0.38, side * 0.15);
+      const cuff = new Mesh(new CylinderGeometry(0.044, 0.046, 0.045, 12).rotateX(Math.PI / 2), cuffM);
+      cuff.position.set(0, -0.006, 0.062);
       const sleeve = new Mesh(sleeveGeo, sleeveM);
-      sleeve.position.set(0, -0.01, 0.25);
-      hand.add(fist, fingers, thumb, cuff, sleeve);
-      // guard: fists up in the lower corners, forearms going down and back out of the screen
-      hand.position.set(side * 0.24 - 0.25, 0.06, -0.02);
-      hand.rotation.set(0.6, -side * 0.2, side * 0.35);
+      sleeve.position.set(0, -0.01, 0.245);
+      hand.add(metacarpal, fingers, thumb, cuff, sleeve);
+      // asymmetric boxing guard: left lead hand forward & high, right power hand closer & slightly lower
+      if (side === -1) {
+        hand.position.set(-0.43, 0.085, -0.09);
+        hand.rotation.set(0.46, 0.26, -0.46);
+      } else {
+        hand.position.set(-0.07, 0.045, 0.01);
+        hand.rotation.set(0.56, -0.22, 0.42);
+      }
       hand.scale.setScalar(0.78);
       hand.userData.rest = hand.position.clone();
+      hand.userData.restRot = hand.rotation.clone();
       this.fists.add(hand);
     }
 
@@ -543,10 +571,11 @@ export class ViewModel {
     this.fists.children.forEach((h, i) => {
       const side = i === 0 ? -1 : 1;
       const rest = h.userData.rest as Vector3;
+      const restRot = h.userData.restRot as Vector3;
       const on = side === this.punchHand ? jab : 0;
       const back = side === this.punchHand ? wind : jab * 0.4;
-      h.position.set(rest.x - side * on * 0.17, rest.y + on * 0.1 - back * 0.02, rest.z - on * 0.42 + back * 0.06);
-      h.rotation.set(0.6 - on * 0.35, -side * 0.2, side * (0.35 - on * 1.1));
+      h.position.set(rest.x - side * on * 0.16, rest.y + on * 0.09 - back * 0.02, rest.z - on * 0.44 + back * 0.07);
+      h.rotation.set(restRot.x - on * 0.34, restRot.y - side * on * 0.18, restRot.z - side * on * 0.95);
     });
     this.fists.position.set(-this.punchHand * jab * 0.03, 0, -jab * 0.05);
     this.fists.rotation.set(0, this.punchHand * jab * 0.12, 0);

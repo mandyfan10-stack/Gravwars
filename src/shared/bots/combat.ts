@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { Target } from '../combat';
 import { DEFAULT_MOVEMENT, EYE_OFFSET } from '../constants';
 import { upOf } from '../math';
-import { emptyInput, moveBasis } from '../movement';
+import { emptyInput, moveBasis, viewQuat } from '../movement';
 import { crossbowSpec, hasAmmo, isGun, KICK, refillAmmo, reloadProgressOf, WeaponId, WEAPONS } from '../weapons';
 import type { BotNav } from './nav';
 import type { BotTasks } from './tasks';
@@ -12,6 +12,19 @@ const _v = new Vector3();
 const _l = new Vector3();
 const _fwd = new Vector3();
 const _right = new Vector3();
+
+function wrapAngle(a: number): number {
+  let d = (a + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
+/** Smoothly rotate `curr` toward `target` with human-like easing near alignment. */
+function turnToward(curr: number, target: number, maxStep: number): number {
+  const diff = wrapAngle(target - curr);
+  const step = Math.min(Math.abs(diff), maxStep * (0.45 + 0.55 * Math.min(1, Math.abs(diff) / 0.35)));
+  return curr + Math.sign(diff) * step;
+}
 
 /** Bot enemy perception, weapon selection, raid crystal/breach targeting, and per-tick steering decisions. */
 export class BotCombat {
@@ -397,14 +410,48 @@ export class BotCombat {
       this.applySeparation(bot, up, wish);
     }
 
+    // Dodge fast-approaching aggressive cars when on an island street
+    if (!onLane && loc.kind === 'face') {
+      for (const t of combat.targets) {
+        if (t.npc !== 'car' || !t.alive || !t.vel || t.vel.lengthSq() < 144) continue;
+        const toBot = _v.copy(s.pos).sub(t.center);
+        toBot.addScaledVector(up, -toBot.dot(up));
+        const d = toBot.length();
+        if (d > 16 || d < 0.2) continue;
+        const carDir = _l.copy(t.vel);
+        carDir.addScaledVector(up, -carDir.dot(up)).normalize();
+        if (carDir.dot(toBot) / d > 0.6) {
+          const side = new Vector3().crossVectors(up, carDir).normalize();
+          if (side.dot(toBot) < 0) side.negate();
+          wish.copy(side);
+          break;
+        }
+      }
+    }
+
+    // Dynamic combat strafing timer & low-HP tactical spacing
+    bot.strafeT -= dt;
+    if (bot.strafeT <= 0) {
+      bot.strafeT = rng.range(0.9, 1.9);
+      bot.strafeDir = -bot.strafeDir;
+    }
+
     let aim: Vector3 | null = null;
     if (aimAt) {
       const dir = aimDir ?? aimAt.sub(eye).normalize();
-      [input.yaw, input.pitch] = this.nav.look(sim, dir);
-      aim = dir.clone().add(new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).multiplyScalar(bot.tune.spread)).normalize();
+      const [targetYaw, targetPitch] = this.nav.look(sim, dir);
+      input.yaw = turnToward(s.yaw, targetYaw, bot.tune.turnSpeed * dt);
+      input.pitch = turnToward(s.pitch, targetPitch, bot.tune.turnSpeed * 0.85 * dt);
+      const angErr = Math.hypot(wrapAngle(targetYaw - input.yaw), targetPitch - input.pitch);
+      if (angErr > 0.26) wantFire = false;
+      const viewDir = new Vector3(0, 0, -1).applyQuaternion(viewQuat(s.frame, input.yaw, input.pitch));
+      aim = viewDir.add(new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).multiplyScalar(bot.tune.spread)).normalize();
     } else if (wish.lengthSq() > 0.01) {
-      [input.yaw] = this.nav.look(sim, wish);
-      input.pitch = 0;
+      const [targetYaw] = this.nav.look(sim, wish);
+      input.yaw = turnToward(s.yaw, targetYaw, bot.tune.turnSpeed * 1.15 * dt);
+      input.pitch = turnToward(s.pitch, 0, bot.tune.turnSpeed * 0.8 * dt);
+    } else {
+      input.pitch = turnToward(s.pitch, 0, bot.tune.turnSpeed * 0.6 * dt);
     }
     // movement relative to the view; none in the air (air strafing would bend geyser / drop trajectories)
     moveBasis(s.frame, input.yaw, _fwd, _right);
@@ -413,7 +460,8 @@ export class BotCombat {
       input.right = wish.dot(_right);
       input.sprint = far && !aimAt && input.forward > 0.7;
     } else if (bot.enemy && bot.seenT > bot.tune.reaction) {
-      input.right = Math.sin(match.time * 2.3 + bot.id) > 0 ? 1 : -1; // strafe while holding a position
+      input.right = bot.strafeDir;
+      if (bot.target.hp < 35 && ed < 14 && isArmed(bot, 1)) input.forward = -0.65;
     }
     if (bot.jumpT > 0) { input.jump = true; bot.jumpT -= dt; }
     bot.status = label;

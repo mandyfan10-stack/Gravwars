@@ -3,7 +3,7 @@ import type { TeamDef } from '../teams';
 import { Builder, Frame } from './core';
 import { bus, BUS_COLORS, car, CAR_COLORS, STOREY } from './props';
 import { genHall, HALL_H, HALL_HALF, hallNav, shopStall } from './tileHall';
-import { tileBar, tileConstruction, tileCourt, tileHouses, tileOffice, tileParking, tileStore, tileTower } from './tilesCity';
+import { tileAlley, tileBar, tileConstruction, tileCourt, tileHouses, tileOffice, tileParking, tileStore, tileTower } from './tilesCity';
 import { tileMarket, tileMuseum, tileSquare } from './tilesNeutral';
 import { tileAbyss, tileGreenPond, tilePark, tilePipeline, tilePipes, tilePlaza } from './tilesTerrain';
 import type { Tile } from './tilesTypes';
@@ -17,6 +17,7 @@ export function fillTile(b: Builder, f: Frame, rng: Rng, t: Tile, cx: number, cz
     case 'tower': tileTower(b, f, rng, cx, cz, maxH); break;
     case 'office': tileOffice(b, f, rng, cx, cz, maxH); break;
     case 'houses': tileHouses(b, f, rng, cx, cz); break;
+    case 'alley': tileAlley(b, f, rng, cx, cz, maxH); break;
     case 'parking': tileParking(b, f, rng, cx, cz); break;
     case 'construction': tileConstruction(b, f, rng, cx, cz, maxH); break;
     case 'park': case 'pond': tilePark(b, f, rng, cx, cz, team?.id ?? '', t.kind); break;

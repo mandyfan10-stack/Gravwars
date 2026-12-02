@@ -438,7 +438,7 @@ export function runNetTests(h: SimHarness) {
       `rel=${first.reliable},${second.reliable},${third.reliable} maxHp=${first.players[0].maxHp}/${first.players[1].maxHp}`);
   }
 
-  // Priority-1 regressions: debug key gating, purple lobby seating, scaled healing, and host↔client P2P parity
+  // Priority-1 regressions: debug key gating, red fallback lobby seating, scaled healing, and host↔client P2P parity
   {
     check('debug controls: disabled in P2P matches, allowed only locally in sandbox or dev mode',
       !canUseDebugControls('standard', true, true)
@@ -454,15 +454,15 @@ export function runNetTests(h: SimHarness) {
     check('healAmountForItem scales medkit to full maxHp while preserving apple/fish amounts',
       healAmountForItem('apple', 240) === 20 && healAmountForItem('fish', 240) === 15 && healAmountForItem('medkit', 240) === 240);
 
-    // Purple team is eligible in default firstFreeSeat order once blue/green/yellow are full
-    const lcPurple = defaultLobby('normal');
+    // Red team gets remaining free seats in default firstFreeSeat order once blue/green/yellow are full
+    const lcFull = defaultLobby('normal');
     for (const tm of ['blue', 'green', 'yellow'] as const) {
-      for (let i = 0; i < 5; i++) seatPlayer(lcPurple, tm, i, `h-${tm}-${i}`, `H${i}`);
+      for (let i = 0; i < 5; i++) seatPlayer(lcFull, tm, i, `h-${tm}-${i}`, `H${i}`);
     }
-    const purpleSlot = firstFreeSeat(lcPurple);
-    check('firstFreeSeat assigns purple team when blue/green/yellow are full',
-      purpleSlot !== null && purpleSlot.team === 'purple' && purpleSlot.seatIndex === 0,
-      JSON.stringify(purpleSlot));
+    const redSlot = firstFreeSeat(lcFull);
+    check('firstFreeSeat assigns red team free seat when blue/green/yellow are full',
+      redSlot !== null && redSlot.team === 'red' && redSlot.seatIndex === 1,
+      JSON.stringify(redSlot));
 
     // Host↔remote client parity: reward scaling, infiniteMoney, void spill, crystal ammo cadence, and scaled medkit
     const w = buildPhysicsWorld(R, map);
@@ -610,7 +610,8 @@ export function runNetTests(h: SimHarness) {
 
     // 3. Untrusted client-to-host lobby packet validation
     const okJoin = parseClientLobbyMessage({ type: 'lobby:join', name: 'Alice' });
-    const okSeat = parseClientLobbyMessage({ type: 'lobby:seat', team: 'purple', seatIndex: 4 });
+    const okSeat = parseClientLobbyMessage({ type: 'lobby:seat', team: 'yellow', seatIndex: 4 });
+    const badPurple = parseClientLobbyMessage({ type: 'lobby:seat', team: 'purple', seatIndex: 0 });
     const okChat = parseClientLobbyMessage({ type: 'lobby:chat', text: 'gl hf' });
     const badChat = parseClientLobbyMessage({ type: 'lobby:chat', text: 12345 });
     const badTeam = parseClientLobbyMessage({ type: 'lobby:seat', team: '__proto__', seatIndex: 0 });
@@ -618,10 +619,10 @@ export function runNetTests(h: SimHarness) {
     const badFloatSeat = parseClientLobbyMessage({ type: 'lobby:seat', team: 'red', seatIndex: 1.5 });
     const badName = parseClientLobbyMessage({ type: 'lobby:name', name: null });
     const badType = parseClientLobbyMessage({ type: 'lobby:start', seed: 1 });
-    check('validate: parseClientLobbyMessage accepts valid lobby packets and rejects malformed or host-only payloads',
-      okJoin?.type === 'lobby:join' && okSeat?.type === 'lobby:seat' && okSeat.team === 'purple'
+    check('validate: parseClientLobbyMessage accepts valid lobby packets and rejects malformed, removed, or host-only payloads',
+      okJoin?.type === 'lobby:join' && okSeat?.type === 'lobby:seat' && okSeat.team === 'yellow'
       && okChat?.type === 'lobby:chat'
-      && badChat === null && badTeam === null && badSeatIdx === null && badFloatSeat === null
+      && badPurple === null && badChat === null && badTeam === null && badSeatIdx === null && badFloatSeat === null
       && badName === null && badType === null && parseClientLobbyMessage(null) === null);
 
     // 4. Active-weapon enforcement on fire + unordered fast input never clobbers current weapon / reload

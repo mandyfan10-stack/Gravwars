@@ -64,7 +64,7 @@ export class CarTraffic {
       scale, color: this.carRng.pick(CAR_COLORS), target, state: 'drive',
       currNode: isl.borderNodes[0] ?? 0, nextNode: isl.borderNodes[0] ?? 0,
       crashGoal: null, crashT: 0, vanishT: 0, respawnT: 0,
-      attackerId: null, fleeT: 0, stepsLeft: 6,
+      attackerId: null, fleeT: 0, stepsLeft: 6, aggroMaxHp: Math.round(110 * scale), stuckT: 0,
     };
     target.onHit = (owner) => this.onCarHit(car, owner);
     this.deps.combat.targets.push(target);
@@ -77,6 +77,7 @@ export class CarTraffic {
     car.color = this.carRng.pick(CAR_COLORS);
     car.target.radius = 1.6 * car.scale;
     car.target.hp = Math.round(315 * car.scale);
+    car.target.maxHp = car.target.hp;
     car.target.alive = true;
     car.state = 'drive';
     car.crashGoal = null;
@@ -85,6 +86,8 @@ export class CarTraffic {
     car.attackerId = null;
     car.fleeT = 0;
     car.stepsLeft = this.carRng.int(4, 9);
+    car.aggroMaxHp = Math.round(110 * car.scale);
+    car.stuckT = 0;
     const start = this.carRng.pick(isl.borderNodes.length ? isl.borderNodes : isl.street);
     car.currNode = start;
     car.nextNode = this.pickNextCarNode(isl, start, -1);
@@ -129,27 +132,48 @@ export class CarTraffic {
     return candidates.length ? this.carRng.pick(candidates) : null;
   }
 
+  private enterAggroCrash(car: NpcCar, isl: Island, goal: Vector3) {
+    const aggroHp = Math.round(110 * car.scale);
+    car.state = 'crashing';
+    car.crashT = 0;
+    car.crashGoal = goal;
+    car.aggroMaxHp = aggroHp;
+    car.target.hp = aggroHp;
+    car.target.maxHp = aggroHp;
+    car.target.alive = true;
+  }
+
   private onCarHit(car: NpcCar, owner: number) {
     if (car.state === 'dead' || car.state === 'vanishing' || owner === car.id) return;
     const isl = this.deps.island(car.island);
-    this.deps.events.push({ type: 'carAlarm', id: car.id, pos: car.pos.clone() });
-    const attacker = this.deps.combat.target(owner);
-    const randomNearby = this.pickRandomNearbyPlayer(car, isl, 28);
-    // Can choose either the attacker or a random nearby player/fighter as explosion target
-    const chosenTarget = (randomNearby && this.carRng.chance(0.45)) ? randomNearby : (attacker && attacker.alive ? attacker : randomNearby);
     if (car.state === 'crashing') {
+      if (!car.target.alive || car.target.hp <= 0) {
+        this.explodeCar(car, isl);
+        return;
+      }
+      const attacker = this.deps.combat.target(owner);
+      const randomNearby = this.pickRandomNearbyPlayer(car, isl, 28);
+      const chosenTarget = (randomNearby && this.carRng.chance(0.45)) ? randomNearby : (attacker && attacker.alive ? attacker : randomNearby);
       if (chosenTarget && chosenTarget.alive) {
         car.attackerId = chosenTarget.id;
         car.crashGoal = chosenTarget.center.clone();
       }
       return;
     }
-    const lowHp = !car.target.alive || car.target.hp <= 88 * car.scale;
+    this.deps.events.push({ type: 'carAlarm', id: car.id, pos: car.pos.clone() });
+    if (!car.target.alive || car.target.hp <= 0) {
+      this.explodeCar(car, isl);
+      return;
+    }
+    const attacker = this.deps.combat.target(owner);
+    const randomNearby = this.pickRandomNearbyPlayer(car, isl, 28);
+    // Can choose either the attacker or a random nearby player/fighter as explosion target
+    const chosenTarget = (randomNearby && this.carRng.chance(0.45)) ? randomNearby : (attacker && attacker.alive ? attacker : randomNearby);
+    const lowHp = car.target.hp <= 88 * car.scale;
     if (chosenTarget && chosenTarget.alive) car.attackerId = chosenTarget.id;
-    if (lowHp || (chosenTarget && chosenTarget.alive && this.carRng.chance(0.5))) {
-      car.state = 'crashing';
-      car.crashT = 0;
-      car.crashGoal = chosenTarget && chosenTarget.alive ? chosenTarget.center.clone() : this.findCrashObject(car, isl);
+    if (lowHp || (chosenTarget && chosenTarget.alive && this.carRng.chance(0.55))) {
+      const goal = chosenTarget && chosenTarget.alive ? chosenTarget.center.clone() : this.findCrashObject(car, isl);
+      this.enterAggroCrash(car, isl, goal);
     } else {
       // Flee away from the attacker at high speed
       car.fleeT = 6.5;
@@ -240,26 +264,33 @@ export class CarTraffic {
   }
 
   /** Cast whisker rays ahead of `car` to steer around obstacles whenever possible. */
-  private steerCarAroundObstacles(car: NpcCar, isl: Island, dt: number): number {
+  private steerCarAroundObstacles(car: NpcCar, isl: Island, dt: number): { clearMul: number; hitDist: number } {
     moveBasis(isl.q, car.yaw, _fwd, _right);
     const origin = car.pos.clone().addScaledVector(isl.up, 0.35);
-    const probeLen = 5.2 * car.scale;
-    const leftDir = _fwd.clone().addScaledVector(_right, -0.38).normalize();
-    const rightDir = _fwd.clone().addScaledVector(_right, 0.38).normalize();
+    const probeLen = 7.5 * car.scale;
+    const leftDir = _fwd.clone().addScaledVector(_right, -0.36).normalize();
+    const rightDir = _fwd.clone().addScaledVector(_right, 0.36).normalize();
+    const wideL = _fwd.clone().addScaledVector(_right, -0.72).normalize();
+    const wideR = _fwd.clone().addScaledVector(_right, 0.72).normalize();
     const { R, world, combat } = this.deps;
     const hitL = world.castRay(new R.Ray(origin, leftDir), probeLen, true, undefined, undefined, undefined, undefined, combat.notCharacter);
     const hitR = world.castRay(new R.Ray(origin, rightDir), probeLen, true, undefined, undefined, undefined, undefined, combat.notCharacter);
+    const hitWL = world.castRay(new R.Ray(origin, wideL), probeLen * 0.7, true, undefined, undefined, undefined, undefined, combat.notCharacter);
+    const hitWR = world.castRay(new R.Ray(origin, wideR), probeLen * 0.7, true, undefined, undefined, undefined, undefined, combat.notCharacter);
     const hitC = world.castRay(new R.Ray(origin, _fwd), probeLen * 0.85, true, undefined, undefined, undefined, undefined, combat.notCharacter);
     let steer = 0;
-    if (hitL && (!hitR || hitL.timeOfImpact < hitR.timeOfImpact)) {
-      steer -= 4.2 * (1 - hitL.timeOfImpact / probeLen);
-    } else if (hitR && (!hitL || hitR.timeOfImpact < hitL.timeOfImpact)) {
-      steer += 4.2 * (1 - hitR.timeOfImpact / probeLen);
+    const scoreL = (hitL ? 1 - hitL.timeOfImpact / probeLen : 0) + (hitWL ? 0.5 * (1 - hitWL.timeOfImpact / (probeLen * 0.7)) : 0);
+    const scoreR = (hitR ? 1 - hitR.timeOfImpact / probeLen : 0) + (hitWR ? 0.5 * (1 - hitWR.timeOfImpact / (probeLen * 0.7)) : 0);
+    if (scoreL > scoreR + 0.05) {
+      steer -= 5.2 * Math.min(1.3, scoreL);
+    } else if (scoreR > scoreL + 0.05) {
+      steer += 5.2 * Math.min(1.3, scoreR);
     } else if (hitC) {
-      steer += (car.id % 2 === 0 ? 1 : -1) * 4.5 * (1 - hitC.timeOfImpact / probeLen);
+      steer += (car.id % 2 === 0 ? 1 : -1) * 5.6 * (1 - hitC.timeOfImpact / probeLen);
     }
     if (steer !== 0) car.yaw += steer * dt;
-    return hitC ? Math.max(0.35, hitC.timeOfImpact / probeLen) : 1;
+    const hitDist = hitC ? hitC.timeOfImpact : Infinity;
+    return { clearMul: hitC ? Math.max(0.4, hitC.timeOfImpact / probeLen) : 1, hitDist };
   }
 
   tick(dt: number) {
@@ -278,49 +309,54 @@ export class CarTraffic {
         if (car.vanishT <= 0) this.despawnCar(car);
         continue;
       }
-      car.prevPos.copy(car.pos);
-      car.fleeT = Math.max(0, car.fleeT - dt);
       if (car.state === 'drive' && !car.target.alive) {
-        car.state = 'crashing';
-        car.crashT = 0;
-        car.crashGoal = this.findCrashObject(car, isl);
+        this.enterAggroCrash(car, isl, this.findCrashObject(car, isl));
       }
       if (car.state === 'crashing') {
+        if (!car.target.alive || car.target.hp <= 0) {
+          this.explodeCar(car, isl);
+          continue;
+        }
+        car.prevPos.copy(car.pos);
         car.crashT += dt;
-        // Dynamically track the chosen target if alive on this island
+        // Dynamically track and lead the chosen target if alive on this island
         if (car.attackerId !== null) {
           const att = this.deps.combat.target(car.attackerId);
           if (att && att.alive && onStreets(isl, att.center)) {
             car.crashGoal = att.center.clone();
+            if (att.vel) car.crashGoal.addScaledVector(att.vel, 0.22);
           }
         }
         const goal = car.crashGoal ?? car.pos;
         _v.copy(goal).sub(car.pos);
         _v.addScaledVector(isl.up, -_v.dot(isl.up));
         const dist = _v.length();
-        if (dist < 2.4 * car.scale || car.crashT > 2.8) {
+        const steer = this.steerCarAroundObstacles(car, isl, dt * 0.55);
+        if (dist < 2.5 * car.scale || car.crashT > 3.8 || (car.crashT > 0.45 && steer.hitDist < 2.0 * car.scale)) {
           this.explodeCar(car, isl);
           continue;
         }
         _v.divideScalar(dist || 1);
         const l = _w.copy(_v).applyQuaternion(_inv.copy(isl.q).invert());
         const desiredYaw = Math.atan2(-l.x, -l.z);
-        car.yaw = lerpAngle(car.yaw, desiredYaw, 6.5 * dt);
-        this.steerCarAroundObstacles(car, isl, dt * 0.65);
+        car.yaw = lerpAngle(car.yaw, desiredYaw, 7.2 * dt);
         moveBasis(isl.q, car.yaw, _fwd, _right);
-        const speed = 17.5;
-        car.vel.copy(_fwd).lerp(_v, 0.35).normalize().multiplyScalar(speed);
+        const speed = 23.5;
+        car.vel.copy(_fwd).lerp(_v, 0.4).normalize().multiplyScalar(speed);
         car.pos.addScaledVector(car.vel, dt);
         continue;
       }
+      car.prevPos.copy(car.pos);
+      car.fleeT = Math.max(0, car.fleeT - dt);
       // Normal or fleeing driving along road nodes
       const targetXZ = isl.nav.nodes[car.nextNode] ?? isl.nav.nodes[0];
       const goal = toWorld(isl, targetXZ, _v);
       _w.copy(goal).sub(car.pos);
       _w.addScaledVector(isl.up, -_w.dot(isl.up));
       const dist = _w.length();
-      if (dist < 1.8) {
+      if (dist < 2.2) {
         car.stepsLeft--;
+        car.stuckT = 0;
         const isEdge = isl.borderNodes.includes(car.nextNode)
           || Math.max(Math.abs(targetXZ[0]), Math.abs(targetXZ[1])) >= isl.half - 11;
         if (car.stepsLeft <= 0 && isEdge) {
@@ -334,25 +370,34 @@ export class CarTraffic {
         _w.divideScalar(dist);
         const l = _v.copy(_w).applyQuaternion(_inv.copy(isl.q).invert());
         const desiredYaw = Math.atan2(-l.x, -l.z);
-        const turnRate = car.fleeT > 0 ? 5.8 : 3.8;
+        const turnRate = car.fleeT > 0 ? 6.8 : 4.8;
         car.yaw = lerpAngle(car.yaw, desiredYaw, turnRate * dt);
-        const clearMul = this.steerCarAroundObstacles(car, isl, dt);
+        const { clearMul } = this.steerCarAroundObstacles(car, isl, dt);
         moveBasis(isl.q, car.yaw, _fwd, _right);
-        let speed = (car.fleeT > 0 ? 14.5 : 7.5) * clearMul;
+        let speed = (car.fleeT > 0 ? 19.5 : 11.5) * clearMul;
         const turnDiff = Math.abs(lerpAngle(car.yaw, desiredYaw, Math.PI) - car.yaw);
         if (turnDiff > 0.45 && car.fleeT <= 0) speed *= 0.72;
-        if (car.fleeT <= 0) {
-          for (const other of this.cars) {
-            if (other === car || other.state === 'dead' || other.state === 'vanishing' || other.island !== car.island) continue;
-            const od = other.pos.distanceTo(car.pos);
-            if (od < 4.5 && _v.copy(other.pos).sub(car.pos).normalize().dot(_fwd) > 0.6) {
-              speed *= 0.45;
-              break;
-            }
+        for (const other of this.cars) {
+          if (other === car || other.state === 'dead' || other.state === 'vanishing' || other.island !== car.island) continue;
+          const od = other.pos.distanceTo(car.pos);
+          if (od < 5.5 && _v.copy(other.pos).sub(car.pos).normalize().dot(_fwd) > 0.55) {
+            if (car.fleeT > 0) car.yaw += (car.id % 2 === 0 ? 1 : -1) * 3.5 * dt;
+            else speed *= od < 3.4 ? 0.25 : 0.55;
+            break;
           }
         }
         car.vel.copy(_fwd).lerp(_w, 0.35).normalize().multiplyScalar(speed);
         car.pos.addScaledVector(car.vel, dt);
+        if (car.pos.distanceToSquared(car.prevPos) < 0.002) {
+          car.stuckT += dt;
+          if (car.stuckT > 0.65) {
+            car.stuckT = 0;
+            car.nextNode = this.pickNextCarNode(isl, car.currNode, car.nextNode);
+            car.yaw += (car.id % 2 === 0 ? 1 : -1) * 1.1;
+          }
+        } else {
+          car.stuckT = Math.max(0, car.stuckT - dt * 2);
+        }
       }
     }
   }

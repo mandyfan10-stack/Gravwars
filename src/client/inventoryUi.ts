@@ -232,24 +232,30 @@ export class InventoryUi {
     const activeRef: SlotRef | null = hWhere && !Number.isNaN(hIdx) ? { where: hWhere, i: hIdx } : (this.carrying ?? this.selected);
     const matsKey = BLOCK_ORDER.map((m) => this.eco.blocks.inventory[m]).join(',');
 
-    // Update fixed slot buttons ONLY when item contents / selection / carry change (never recreate buttons on hover!)
+    const focusRef: SlotRef | null = activeRef ?? (!this.hands.bare && !this.hands.buildMode ? { where: 'bar', i: b.sel } : null);
+
+    // Update fixed slot buttons ONLY when item contents / focus / carry change (never recreate buttons on hover!)
     const gridKey = [
       ...b.bar.map((h) => h && `${h}:${this.count(h)}`),
       '/',
       ...b.pack.map((h) => h && `${h}:${this.count(h)}`),
       this.carrying ? `c:${this.carrying.where}${this.carrying.i}` : '',
-      this.selected ? `s:${this.selected.where}${this.selected.i}` : '',
+      focusRef ? `f:${focusRef.where}${focusRef.i}` : '',
     ].join('|');
     if (gridKey !== this.lastGridKey) {
       this.lastGridKey = gridKey;
       const syncCells = (where: 'bar' | 'pack', items: (Holdable | null)[], cells: HTMLButtonElement[]) => {
+        const focusIdx = focusRef?.where === where ? focusRef.i : -1;
         for (let i = 0; i < cells.length; i++) {
           const btn = cells[i];
           const h = items[i];
           const cnt = h ? this.count(h) : null;
+          const dist = focusIdx >= 0 ? Math.abs(i - focusIdx) : -1;
           btn.classList.toggle('empty', !h);
           btn.classList.toggle('carry', this.carrying?.where === where && this.carrying.i === i);
-          btn.classList.toggle('sel', this.selected?.where === where && this.selected.i === i);
+          btn.classList.toggle('sel', dist === 0);
+          btn.classList.toggle('near-1', dist === 1);
+          btn.classList.toggle('near-2', dist === 2);
           const body = btn.querySelector('.slot-body')!;
           const nextBody = h ? `${icon(HOLD_ICON[h])}${cnt !== null ? `<b>${cnt}</b>` : ''}` : '';
           if (body.innerHTML !== nextBody) body.innerHTML = nextBody;

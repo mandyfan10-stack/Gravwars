@@ -115,6 +115,21 @@ export function runAiTests(h: SimHarness) {
         return Math.abs(n.sim.state.pos.dot(u) - new Vector3(...isl.origin).dot(u) - 0.94) < 3;
       })())));
     check('NPCs are cheap to simulate', ms < 50 * perfBudgetMul, `${ms.toFixed(1)} ms per game second, ${npcs.npcs.length} NPCs`);
+
+    // Charging car gets an aggro HP pool (~110 * scale) and explodes immediately if shot down before impact
+    const car = npcs.cars.find((c) => c.island === RED && c.state === 'drive')!;
+    me.center.copy(car.pos).add(new Vector3(4, 1, 0));
+    car.target.hp = Math.max(1, 60 * car.scale);
+    car.target.onHit?.(me.id, 15);
+    const aggroHp = car.aggroMaxHp;
+    const enteredCrash = car.state === 'crashing' && aggroHp === Math.round(110 * car.scale) && car.target.hp === aggroHp;
+    npcs.events.length = 0;
+    car.target.hp = 0;
+    car.target.alive = false;
+    car.target.onHit?.(me.id, aggroHp);
+    const carBoom = npcs.events.some((e) => e.type === 'carExplode' && e.id === car.id);
+    check('aggro charging car explodes early when shot down', enteredCrash && car.state === 'dead' && carBoom,
+      `crash=${enteredCrash} state=${car.state} boom=${carBoom}`);
   }
 
   // Gang fights: telegraphed bursts at a locked spot (standing still you are hit, a step aside dodges), grenades.
@@ -267,6 +282,27 @@ export function runAiTests(h: SimHarness) {
     check('bots: defender armed with crossbow charges and fires bolt level 1+',
       def.shotsTotal > shotsBefore && def.weapons.lastChargeLevel >= 1,
       `shots=${def.shotsTotal - shotsBefore} lvl=${def.weapons.lastChargeLevel}`);
+
+    // Smooth turning: placing foe behind the bot makes it rotate smoothly at turnSpeed instead of snapping π in 1 tick
+    const curFwd = new Vector3();
+    moveBasis(def.sim.state.frame, def.sim.state.yaw, curFwd, new Vector3());
+    let backPos: Vector3 | null = null;
+    for (const dist of [6, 4]) {
+      const cand = defEye.clone().addScaledVector(curFwd, -dist);
+      if (combat.lineOfSight(defEye, cand)) { backPos = cand; break; }
+    }
+    if (backPos) foe.center.copy(backPos);
+    else foe.center.copy(defEye).addScaledVector(curFwd, -5);
+    def.pauseT = 0; def.scanT = 0; def.farT = 0; def.hesitateT = 0;
+    const yaw0 = def.sim.state.yaw;
+    m.time += TICK_DT;
+    bots.tick(TICK_DT);
+    const d1 = Math.abs(Math.atan2(Math.sin(def.sim.state.yaw - yaw0), Math.cos(def.sim.state.yaw - yaw0)));
+    stepBots(1.0);
+    const dTotal = Math.abs(Math.atan2(Math.sin(def.sim.state.yaw - yaw0), Math.cos(def.sim.state.yaw - yaw0)));
+    check('bots: rotate smoothly toward new enemies instead of snapping instantly',
+      d1 > 0.005 && d1 <= def.tune.turnSpeed * TICK_DT + 0.03 && dTotal > 1.0,
+      `d1=${d1.toFixed(3)} max1=${(def.tune.turnSpeed * TICK_DT).toFixed(3)} dTotal=${dTotal.toFixed(2)}`);
   }
 
   // --- difficulty presets

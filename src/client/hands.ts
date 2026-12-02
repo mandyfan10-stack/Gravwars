@@ -53,6 +53,8 @@ export class Hands {
   private readonly hotbarEl = $('hotbar');
   private readonly invEl = $('inv');
   private hotbarKey = '';
+  private slotEls: HTMLDivElement[] = [];
+  private slotBodies: string[] = [];
   /** Inventory cell under the cursor (unused now). */
   hovered: SlotRef | null = null;
   /** Colliders the grappling hook can bite (not people). */
@@ -255,12 +257,36 @@ export class Hands {
     return `${icon(HOLD_ICON[h])}${n !== null ? `<b>${n}</b>` : ''}${extra}`;
   }
 
+  private ensureHotbarDom() {
+    if (this.slotEls.length) return;
+    this.hotbarEl.innerHTML = Array.from({ length: 9 }, (_, i) =>
+      `<div class="slot empty"><kbd>${i + 1}</kbd><span class="slot-body"></span></div>`).join('');
+    this.slotEls = [...this.hotbarEl.querySelectorAll<HTMLDivElement>('.slot')];
+    this.slotBodies = new Array(9).fill('');
+  }
+
   private renderHotbar() {
+    this.ensureHotbarDom();
     const b = this.bar;
-    const key = [b.sel, this.bare, ...b.bar.map((h) => h && `${h}${this.count(h)}`)].join();
+    const activeSel = this.bare ? -1 : this.buildMode ? b.bar.indexOf('build') : b.sel;
+    const key = [activeSel, ...b.bar.map((h) => h && `${h}${this.count(h)}`)].join();
     if (key === this.hotbarKey) return;
     this.hotbarKey = key;
-    this.hotbarEl.innerHTML = b.bar.map((h, i) =>
-      `<div class="slot${i === b.sel && !this.bare ? ' on' : ''}${h ? '' : ' empty'}" title="${h ? HOLD_NAME[h] : ''}"><kbd>${i + 1}</kbd>${this.cell(h)}</div>`).join('');
+    for (let i = 0; i < this.slotEls.length; i++) {
+      const el = this.slotEls[i];
+      const h = b.bar[i];
+      const dist = activeSel >= 0 ? Math.abs(i - activeSel) : -1;
+      el.classList.toggle('on', dist === 0);
+      el.classList.toggle('near-1', dist === 1);
+      el.classList.toggle('near-2', dist === 2);
+      el.classList.toggle('empty', !h);
+      const nextTitle = h ? HOLD_NAME[h] : '';
+      if (el.title !== nextTitle) el.title = nextTitle;
+      const body = this.cell(h);
+      if (this.slotBodies[i] !== body) {
+        this.slotBodies[i] = body;
+        el.querySelector('.slot-body')!.innerHTML = body;
+      }
+    }
   }
 }

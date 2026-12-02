@@ -223,10 +223,16 @@ export class BlockSystem {
     return false;
   }
 
+  private hasKey(key: string): boolean {
+    for (const b of this.blocks.values()) if (b.key === key) return true;
+    return false;
+  }
+
   /**
    * Where a build item of `kind` goes on the unified GLOBAL grid:
    * - `block` snaps to the global 1 m lattice aligned with the cube face;
-   * - macro pieces (`wall`, `floor`, `ramp`) snap onto the global 4.5 m grid aligned with gravity.
+   * - macro pieces (`wall`, `floor`, `ramp`) snap onto the global 4.5 m grid aligned with gravity,
+   *   with underfoot floor placement when looking down and automatic 1-cell forward chaining when occupied.
    */
   plan(
     kind: BlockKind,
@@ -243,7 +249,11 @@ export class BlockSystem {
     const qi = q.clone().invert();
     const lp = pos.clone().applyQuaternion(qi);
     const lf = facing.clone().applyQuaternion(qi);
-    if (Math.hypot(lf.x, lf.z) < 1e-4) return null;
+    const lv = viewDir.clone().applyQuaternion(qi);
+    if (Math.hypot(lf.x, lf.z) < 1e-4) {
+      lf.copy(lv);
+      if (Math.hypot(lf.x, lf.z) < 1e-4) return null;
+    }
     const along: 'x' | 'z' = Math.abs(lf.x) >= Math.abs(lf.z) ? 'x' : 'z';
     const side: 'x' | 'z' = along === 'x' ? 'z' : 'x';
     const sg = Math.sign(lf[along]) || 1;
@@ -262,9 +272,26 @@ export class BlockSystem {
     }
     const level = snapGlobalLevel(rawLevel, this.cubeHalfY);
     const a = lp[along] * sg;
-    const bnd = Math.ceil((a + PLAYER_RADIUS + 0.25) / PIECE_CELL) * PIECE_CELL;
     const b = (Math.floor(lp[side] / PIECE_CELL) + 0.5) * PIECE_CELL;
-    return piecePlan(kind, upAxis, along, sg, bnd, b, level, variant);
+    const bnd = Math.ceil((a + PLAYER_RADIUS + 0.25) / PIECE_CELL) * PIECE_CELL;
+
+    // Looking steeply downward with a floor piece supports building directly underfoot / off a ledge
+    if (kind === 'floor' && lv.y < -0.38) {
+      const bndUnder = Math.floor(a / PIECE_CELL) * PIECE_CELL;
+      const underPlan = piecePlan(kind, upAxis, along, sg, bndUnder, b, level, variant);
+      if (!this.hasKey(underPlan.key) && this.validate(underPlan, 'wood', true, true) === 'ok') {
+        return underPlan;
+      }
+    }
+
+    const primary = piecePlan(kind, upAxis, along, sg, bnd, b, level, variant);
+    if (kind === 'floor' && eye !== pos && this.hasKey(primary.key)) {
+      const chained = piecePlan(kind, upAxis, along, sg, bnd + PIECE_CELL, b, level, variant);
+      if (!this.hasKey(chained.key) && chained.center.distanceTo(eye) <= BLOCK_REACH + 3.5) {
+        return chained;
+      }
+    }
+    return primary;
   }
 
   /** Voxel placement for a 1×1×1 block on the unified global 1 m grid. */
@@ -303,12 +330,19 @@ export class BlockSystem {
         center = new Vector3(lx, ly, lz).applyQuaternion(q);
       }
     } else {
-      // Responsive fallback when looking into open air: place 2.2 m ahead at feet level on the global 1 m grid
-      const ahead = pos.clone().addScaledVector(facing.clone().normalize(), 2.2).applyQuaternion(qi);
-      const lx = Math.floor(ahead.x + 0.5);
-      const lz = Math.floor(ahead.z + 0.5);
+      // Responsive fallback when looking into open air / off a ledge: snap ahead at foot level (or 1 block further if occupied)
+      const fwd = facing.clone().normalize();
+      const ahead = pos.clone().addScaledVector(fwd, 1.55).applyQuaternion(qi);
+      let lx = Math.floor(ahead.x + 0.5);
+      let lz = Math.floor(ahead.z + 0.5);
       const ly = baseY + Math.floor(Math.max(0, (lpPlayer.y - PLAYER_HEIGHT / 2) - baseY)) + HALF;
       center = new Vector3(lx, ly, lz).applyQuaternion(q);
+      if (this.findByPos(center, 0.25)) {
+        const ahead2 = pos.clone().addScaledVector(fwd, 2.55).applyQuaternion(qi);
+        lx = Math.floor(ahead2.x + 0.5);
+        lz = Math.floor(ahead2.z + 0.5);
+        center = new Vector3(lx, ly, lz).applyQuaternion(q);
+      }
     }
 
     const r4 = (v: number) => Math.round(v * 10000) / 10000;

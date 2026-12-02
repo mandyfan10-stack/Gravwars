@@ -13,9 +13,9 @@ import { BlockView } from './render/blockView';
 
 const PIECE_ICON: Record<BlockKind, IconName> = { block: 'block', wall: 'wall', floor: 'wood', ramp: 'stairs' };
 
-/** Seconds between pieces while LMB is held (snappy global-grid building). */
-const REPEAT = 0.16;
-const BLOCK_REPEAT = 0.11;
+/** Seconds between pieces while LMB is held. */
+const REPEAT = 0.25;
+const BLOCK_REPEAT = 0.20;
 /** Radial menu (hold Q): sector directions on screen (radians, 0 = right, clockwise as y grows down). */
 const RADIAL: { kind: BlockKind; angle: number }[] = [
   { kind: 'wall', angle: -Math.PI / 2 },
@@ -183,7 +183,7 @@ export class BlockController {
       const variant = this.activeVariant;
       let plan = blocks.plan(this.next, sim.state.pos, up, forward, camera.position, forward, variant);
       const click = input.take('Mouse0');
-      if (plan && this.cooldown <= 0 && (click || input.down('Mouse0'))) {
+      if (plan && (click || (input.down('Mouse0') && this.cooldown <= 0))) {
         this.cooldown = this.next === 'block' ? BLOCK_REPEAT : REPEAT;
         const placed = blocks.place(plan, this.material, this.team);
         if (placed === 'ok') {

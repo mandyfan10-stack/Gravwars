@@ -3,7 +3,7 @@ import { building, house } from './buildings';
 import { Builder, Frame } from './core';
 import {
   BLOCK, bench, cone, container, CONTAINER_COLORS, crates, FRAME_COLORS, GLASS_COLORS, pipe, ROOF_COLORS, STOREY, SW,
-  WALL_COLORS,
+  WALL_COLORS, wire,
 } from './props';
 import { yawOf } from './tilesTypes';
 
@@ -36,26 +36,55 @@ export function tileOffice(b: Builder, f: Frame, rng: Rng, cx: number, cz: numbe
   }
 }
 
-/** Two or three old-town houses with yards. */
+/** Two to four snug old-town houses with narrow courtyard passages and overhead wires. */
 export function tileHouses(b: Builder, f: Frame, rng: Rng, cx: number, cz: number) {
-  const spots: [number, number][] = [[-6, -6], [6, -6], [-6, 6], [6, 6]];
-  const n = rng.int(2, 3);
+  const spots: [number, number][] = [[-5.9, -5.9], [5.9, -5.9], [-5.9, 5.9], [5.9, 5.9]];
+  const n = rng.int(2, 4);
   for (let k = 0; k < 4; k++) {
     const [x, z] = spots.splice(rng.int(0, spots.length - 1), 1)[0];
     if (k < n) {
-      // the door looks out of the block (towards the nearer street)
       const yaw = z < 0 ? 0 : Math.PI;
-      house(b, f, rng, cx + x, cz + z, 10, 10, yaw, SW, rng.pick(WALL_COLORS), rng.pick(ROOF_COLORS));
+      house(b, f, rng, cx + x, cz + z, 9.6, 9.6, yaw, SW, rng.pick(WALL_COLORS), rng.pick(ROOF_COLORS));
     } else {
-      // a yard: trees, a bench, crates in non-overlapping spots
       const sx = Math.sign(x), sz = Math.sign(z);
-      b.block(f, cx + x, SW, cz + z, 5.5, 0.02, 5.5, 0x6f9a45, 'grass', false);
+      b.block(f, cx + x, SW, cz + z, 5.2, 0.02, 5.2, 0x5b8f48, 'grass', false);
       b.tree(f, cx + x + sx * rng.range(1.0, 2.0), SW, cz + z + sz * rng.range(0.6, 1.8), rng.range(0.8, 1.15), 'tree');
       b.tree(f, cx + x - sx * rng.range(1.6, 2.6), SW, cz + z + sz * rng.range(1.6, 2.4), rng.range(0.5, 0.7), 'bush');
       bench(b, f, cx + x, cz + z + (z < 0 ? 4 : -4), z < 0 ? Math.PI : 0);
       if (rng.chance(0.6)) crates(b, f, rng, cx + x - sx * 2.5, SW, cz + z - sz * 1.5);
     }
   }
+  wire(b, f, [cx - 4.5, SW + 6.4, cz - 3.0], [cx + 4.5, SW + 6.3, cz + 2.8], 0.55);
+  wire(b, f, [cx - 3.8, SW + 6.7, cz + 3.2], [cx + 4.2, SW + 6.5, cz - 2.6], 0.45);
+}
+
+/** Narrow City-17-style cobblestone alleyway flanked by old masonry houses, overhead catwalk, wires & alley clutter. */
+export function tileAlley(b: Builder, f: Frame, rng: Rng, cx: number, cz: number, _maxH?: number) {
+  b.span(f, cx - BLOCK, 0, cz - BLOCK, cx + BLOCK, SW, cz + BLOCK, 0x76746e, 'stone');
+  for (const [x, z] of [[-6.4, -6.4], [6.4, -6.4], [-6.4, 6.4], [6.4, 6.4]] as [number, number][]) {
+    const yaw = z < 0 ? 0 : Math.PI;
+    house(b, f, rng, cx + x, cz + z, 8.4, 8.4, yaw, SW, rng.pick(WALL_COLORS), rng.pick(ROOF_COLORS));
+    // Wall-mounted AC condenser units overlooking the narrow center alley
+    const ax = cx + Math.sign(x) * 2.02;
+    b.block(f, ax, SW + 3.4, cz + z * 0.65, 0.16, 0.28, 0.36, 0xb8b4a8, 'metal', false);
+  }
+  // Overhead steel pedestrian catwalk spanning the narrow cross-alley
+  const catY = SW + 4.65;
+  b.span(f, cx - 2.15, catY, cz - 0.85, cx + 2.15, catY + 0.2, cz + 0.85, 0x3b3f44, 'metal');
+  for (const sz of [-0.79, 0.79]) {
+    b.span(f, cx - 2.15, catY + 0.2, cz + sz - 0.04, cx + 2.15, catY + 1.05, cz + sz + 0.04, 0x26292d, 'metal');
+  }
+  // Overhead crisscrossing power cables between opposite rooflines
+  wire(b, f, [cx - 2.2, SW + 6.0, cz - 6.8], [cx + 2.2, SW + 6.1, cz - 3.6], 0.48);
+  wire(b, f, [cx - 2.2, SW + 6.2, cz + 4.2], [cx + 2.2, SW + 5.9, cz + 7.2], 0.55);
+  wire(b, f, [cx - 5.2, SW + 6.1, cz - 2.2], [cx - 2.6, SW + 6.2, cz + 2.2], 0.42);
+  wire(b, f, [cx + 3.0, SW + 6.0, cz - 2.2], [cx + 6.2, SW + 6.1, cz + 2.2], 0.46);
+  // Alley clutter tucked along the masonry walls (leaving >2.2 m clear center walkway)
+  b.block(f, cx - 1.62, SW, cz - 5.2, 0.48, 0.52, 0.95, 0x3d4b42, 'metal'); // dumpster
+  b.block(f, cx - 1.62, SW + 1.04, cz - 5.2, 0.50, 0.04, 0.98, 0x262a2d, 'metal', false); // lid
+  b.crate(f, cx + 1.25, SW, cz + 4.6, 0.45, 0.08, 0x9b764e);
+  b.crate(f, cx - 5.4, SW, cz + 1.25, 0.45, -0.1, 0x8a643d);
+  b.block(f, cx + 1.55, SW, cz - 7.4, 0.5, 0.22, 0.65, 0x7c5a4a, 'stone', false); // rubble pile
 }
 
 /** Multi-storey car park: open decks, cars on every level, a ramp core up to the roof deck. */

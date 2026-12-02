@@ -380,7 +380,7 @@ export function buildMapView(map: MapData): MapView {
   }), { mask: glassMask, cells: [3, 4], metres: 12, depth: 6, seed: 2, variety: 0.25, glassTint: 0.45 });
   const officeWall = withRooms(new MeshStandardMaterial({ map: officeA, roughness: 0.85, vertexColors: true }),
     { mask: officeMask, cells: [4, 4], metres: 12, depth: 5, seed: 3, variety: 0.35, glassTint: 0.2 });
-  const roofTop = triplanar(new MeshStandardMaterial({ roughness: 0.95, color: 0x9d9a93 }), groundTextures().concrete, 4);
+  const roofTop = triplanar(new MeshStandardMaterial({ roughness: 0.95, color: 0x979690 }), groundTextures().concrete, 4);
   const bldgsBy = new Map<string, BuildingDef[]>();
   for (const b of map.buildings) {
     const [hx, hy, hz] = b.half;
@@ -454,9 +454,9 @@ export function buildMapView(map: MapData): MapView {
   const forest = new Map<string, { trunks: Matrix4[]; blobs: Leaf[]; cones: Leaf[] }>();
   const trng = new Rng(77);
   const Y = new Vector3(0, 1, 0);
-  const greens = [0x3d6e29, 0x4f7f35, 0x5e8d3b, 0x6d9a41, 0x47722f, 0x7aa34a, 0x86b050];
-  const pines = [0x244b2a, 0x2f5d36, 0x37683c, 0x2b5531, 0x3f7344];
-  const poplars = [0x518030, 0x5a8a36, 0x66963c, 0x74a444];
+  const greens = [0x377232, 0x45823d, 0x529245, 0x609f4c, 0x3f7636, 0x6ca954, 0x77b45c];
+  const pines = [0x224c2e, 0x2c5e3a, 0x346a42, 0x285635, 0x3d764b];
+  const poplars = [0x47843a, 0x518f43, 0x5e9a4c, 0x6ca755];
   /** Each crown part keeps its tree's up (its frame turns only about it, so the shaded side stays down). */
   const upOf = new Map<Leaf, Quaternion>();
   const addLeaf = (list: Leaf[], leaf: Leaf) => { list.push(leaf); upOf.set(leaf, q.clone()); };

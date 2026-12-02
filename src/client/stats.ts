@@ -18,7 +18,7 @@ export class MatchStats {
   deaths = 0;
   crystals = 0;
   earned = 0;
-  readonly teamKills: Record<TeamId, number> = { red: 0, blue: 0, green: 0, yellow: 0, purple: 0 };
+  readonly teamKills: Record<TeamId, number> = { red: 0, blue: 0, green: 0, yellow: 0 };
   private lastCash = 0;
 
   constructor(private match: Match, private playerId = 0) {}

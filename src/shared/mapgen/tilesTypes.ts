@@ -1,7 +1,7 @@
 import type { Rng } from '../math';
 
 /** Random city sections, plus the special tiles of team faces (hall) and neutral faces (square, market, museum). */
-export type TileKind = 'tower' | 'office' | 'houses' | 'park' | 'pond' | 'greenpond'
+export type TileKind = 'tower' | 'office' | 'houses' | 'alley' | 'park' | 'pond' | 'greenpond'
   | 'parking' | 'construction' | 'plaza' | 'museum' | 'abyss' | 'pipes' | 'pipeline'
   | 'bar' | 'store' | 'court' | 'hall' | 'square' | 'market';
 
@@ -31,7 +31,7 @@ export const abyssRect = (kind: TileKind, cx: number, cz: number) => {
 };
 
 /** Tiles whose block is not a uniform paved sidewalk (their own ground or open pit). */
-export const OWN_GROUND = new Set<TileKind>(['park', 'pond', 'greenpond', 'parking', 'abyss', 'pipes', 'court']);
+export const OWN_GROUND = new Set<TileKind>(['alley', 'park', 'pond', 'greenpond', 'parking', 'abyss', 'pipes', 'court']);
 
 /** Neutral shops' colour. */
 export const NEUTRAL = 0x4f7f9f;

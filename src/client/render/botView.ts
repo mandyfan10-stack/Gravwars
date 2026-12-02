@@ -8,6 +8,7 @@ import { upOf } from '../../shared/math';
 import { getTeam } from '../../shared/teams';
 import type { GameAssets } from './assets';
 import { PlayerModel } from './playerModel';
+import { teamOutfit } from './human';
 
 const _p = new Vector3();
 const _up = new Vector3();
@@ -54,7 +55,7 @@ export class BotView {
 
   constructor(scene: Scene, private bots: BotManager, assets: GameAssets) {
     this.views = bots.bots.map((b) => {
-      const model = new PlayerModel(assets, getTeam(b.team).color, 'fists');
+      const model = new PlayerModel(assets, getTeam(b.team).color, 'fists', 0, teamOutfit(b.team));
       scene.add(model.group);
       const shell = new Mesh(shellGeo, new MeshBasicMaterial({
         color: new Color(getTeam(b.team).color).multiplyScalar(0.9), transparent: true, opacity: 0.18, blending: AdditiveBlending, depthWrite: false,
@@ -109,12 +110,20 @@ export class BotView {
       if (held !== m.held) m.setHeld(held);
       const s = b.sim.state;
       // big jumps (portal, respawn) are not interpolated
-      if (b.prevPos.distanceToSquared(s.pos) > 25) _p.copy(s.pos);
-      else _p.lerpVectors(b.prevPos, s.pos, alpha);
-      m.setPose(_p, s.frame, s.yaw);
+      const jumped = b.prevPos.distanceToSquared(s.pos) > 25;
+      if (jumped) {
+        _p.copy(s.pos);
+        v.lastYaw = s.yaw;
+      } else {
+        _p.lerpVectors(b.prevPos, s.pos, alpha);
+        let dy = (s.yaw - v.lastYaw + Math.PI) % (Math.PI * 2);
+        if (dy < 0) dy += Math.PI * 2;
+        dy -= Math.PI;
+        v.lastYaw += dy * Math.min(1, dt * 16);
+      }
+      m.setPose(_p, s.frame, v.lastYaw);
       v.lastPos.copy(_p);
       v.lastFrame.copy(s.frame);
-      v.lastYaw = s.yaw;
       upOf(s.frame, _up);
       const vUp = s.vel.dot(_up);
       const fired = b.shotsTotal !== v.shots;

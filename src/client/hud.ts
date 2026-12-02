@@ -53,6 +53,11 @@ export class Hud {
   private hit = $('hitmarker');
   private hurtEl = $('hurt');
   private feed = $('feed');
+
+  /** Publishes the local player's team colour to CSS (`--team-c`) for HUD / inventory highlights. */
+  setPlayerTeam(team: TeamId) {
+    document.documentElement.style.setProperty('--team-c', teamHex(getTeam(team).color));
+  }
   private hitT = 0;
   private hurtT = 0;
   private lastGuardKey: number | null | undefined = undefined;

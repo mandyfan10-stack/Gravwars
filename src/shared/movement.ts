@@ -8,7 +8,7 @@ export const WALK_SPEED = 0.45;
 /** Crouched speed, share of maxSpeed (CS: 0.34). */
 export const CROUCH_SPEED = 0.34;
 /** Sprint (Shift) speed, share of maxSpeed. */
-export const SPRINT_SPEED = 1.65;
+export const SPRINT_SPEED = 1.45;
 /** Sprint stamina: seconds of sprinting when full; refills at REGEN per second after REGEN_DELAY s of rest. */
 export const STAMINA = { max: 8, regen: 1.6, regenDelay: 1, /** an empty bar lets you sprint again from this much */ restart: 1.5 };
 /** A jump still works this long after running off an edge, s. */

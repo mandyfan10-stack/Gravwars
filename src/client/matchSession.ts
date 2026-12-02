@@ -121,7 +121,7 @@ export class MatchSession {
       const hit = combat.rayWorld(pos, pos.clone().addScaledVector(down, 4));
       return hit ? { pos: pos.clone().addScaledVector(down, 4 * hit.t), normal: hit.normal } : null;
     };
-    const viewModel = (this.viewModel = new ViewModel(sim.team.color, assets));
+    const viewModel = (this.viewModel = new ViewModel(sim.team.color, assets, sim.team.id));
     viewModel.environment = scene.environment;
     gfx.overlay.scene = viewModel.scene;
     gfx.overlay.camera = viewModel.camera;
@@ -132,6 +132,7 @@ export class MatchSession {
 
     // --- player, UI
     const hud = new Hud();
+    hud.setPlayerTeam(sim.team.id);
     const player = new PlayerCombat(sim, combat, hud, fx, audio, viewModel);
     const botView = new BotView(scene, bots, assets);
     const remotePlayers = new RemotePlayerManager(scene, assets);

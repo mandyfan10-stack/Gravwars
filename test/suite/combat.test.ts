@@ -348,9 +348,9 @@ export function runCombatTests(h: SimHarness) {
       only(offAxis);
       c.use('crossbow', 0, new Vector3(0, 1, 0), new Vector3(0, 0, -1), new Vector3(), Y.clone().negate(), cws.lastChargeT);
       settle(400);
-      check('crossbow level 3: 1.5x charge rate (2s), 2.5m wide slow bolt (5 m/s) hits off-axis for 60 dmg, 2.625s reload',
+      check('crossbow level 3: 1.5x charge rate (2s), 2.5m wide slow bolt (7.5 m/s) hits off-axis for 60 dmg, 2.625s reload',
         fired3 === 'crossbow' && cws.lastChargeLevel === 3 && Math.abs(cws.reloadTotal - CROSSBOW_LEVELS[3].reload) < 1e-6 && MAX_HP - offAxis.hp === 60
-        && CROSSBOW_LEVELS[2].speed === 24 && CROSSBOW_LEVELS[3].speed === 5,
+        && CROSSBOW_LEVELS[2].speed === 36 && CROSSBOW_LEVELS[3].speed === 7.5,
         `lvl=${cws.lastChargeLevel} dmg=${MAX_HP - offAxis.hp} reload=${cws.reloadTotal} sp2=${CROSSBOW_LEVELS[2].speed} sp3=${CROSSBOW_LEVELS[3].speed}`);
 
       // Crossbow level 2+ piercing: pierces enemies, only disappears on a wall

@@ -23,9 +23,9 @@ export function runMovementTests(h: SimHarness) {
   place(RX, G + 1, 20, 0);
   run(30, {});
   run(128, { forward: 1 });
-  check('ground speed ≈ maxSpeed', Math.abs(planarSpeed() - 300 * HU) < 0.05, `${(planarSpeed() / HU).toFixed(0)} u/s`);
+  check('ground speed ≈ maxSpeed', Math.abs(planarSpeed() - 210 * HU) < 0.05, `${(planarSpeed() / HU).toFixed(0)} u/s`);
   run(128, { forward: 1, crouch: true });
-  check('crouch: slow walk', Math.abs(planarSpeed() - 300 * HU * CROUCH_SPEED) < 0.05 && s.crouched, `${(planarSpeed() / HU).toFixed(0)} u/s`);
+  check('crouch: slow walk', Math.abs(planarSpeed() - 210 * HU * CROUCH_SPEED) < 0.05 && s.crouched, `${(planarSpeed() / HU).toFixed(0)} u/s`);
   run(10, {});
   check('stand up again', !s.crouched);
   // sprint: faster, runs dry after STAMINA.max seconds, refills after a rest
@@ -35,11 +35,11 @@ export function runMovementTests(h: SimHarness) {
     s.stamina = STAMINA.max; s.exhausted = false;
     run(64, { forward: 1, sprint: true });
     const fast = planarSpeed();
-    check('sprint is faster', Math.abs(fast - 300 * HU * SPRINT_SPEED) < 0.1 && s.sprinting, `${(fast / HU).toFixed(0)} u/s`);
+    check('sprint is faster', Math.abs(fast - 210 * HU * SPRINT_SPEED) < 0.1 && s.sprinting, `${(fast / HU).toFixed(0)} u/s`);
     s.stamina = 0.5; // nearly dry (the road is not 60 m long)
     run(40, { forward: 1, sprint: true });
     const dry = planarSpeed();
-    check('sprint stops when stamina runs out', s.exhausted && !s.sprinting && Math.abs(dry - 300 * HU) < 0.1, `${(dry / HU).toFixed(0)} u/s`);
+    check('sprint stops when stamina runs out', s.exhausted && !s.sprinting && Math.abs(dry - 210 * HU) < 0.1, `${(dry / HU).toFixed(0)} u/s`);
     run(64 * 2, {});
     check('stamina refills after a rest, sprint allowed again', s.stamina > STAMINA.restart && !s.exhausted, `st=${s.stamina.toFixed(2)}`);
     check('8 seconds of sprint when full', STAMINA.max === 8);
@@ -74,7 +74,7 @@ export function runMovementTests(h: SimHarness) {
       maxSp = Math.max(maxSp, sp());
       return { jump: true, right: 1, yaw: Math.atan2(-st.vel.x, -st.vel.z) };
     });
-    check('air strafe + bhop gains speed', maxSp > 500 * HU, `max ${(maxSp / HU).toFixed(0)} u/s`);
+    check('air strafe + bhop gains speed', maxSp > 360 * HU, `max ${(maxSp / HU).toFixed(0)} u/s`);
     fs.mover.dispose();
   }
 
@@ -98,7 +98,7 @@ export function runMovementTests(h: SimHarness) {
     };
     put(-5.5, 1, 0, Math.PI / 2); // facing -X
     go(30, {});
-    go(200, { forward: 1 });
+    go(285, { forward: 1 });
     check('climbs stairs', st.pos.y > 2.1 + 0.9, `y=${st.pos.y.toFixed(2)}`);
     // surf: drop onto the slope with speed along it
     put(-21.2, 4.85, -24, 0);
@@ -257,7 +257,7 @@ export function runMovementTests(h: SimHarness) {
     const upR = walk(4, 1, 0);
     const downR = walk(-Math.cos(a) * L + 2, Math.sin(a) * L + 1, Math.PI);
     check(`${deg}° ramp: same speed as on flat ground up and down, grounded`,
-      Math.abs(upR.speed - 300) < 10 && Math.abs(downR.speed - 300) < 10 && upR.air + downR.air <= 2,
+      Math.abs(upR.speed - 210) < 10 && Math.abs(downR.speed - 210) < 10 && upR.air + downR.air <= 2,
       `up ${upR.speed.toFixed(0)} u/s, down ${downR.speed.toFixed(0)} u/s, airborne ticks ${upR.air + downR.air}`);
   }
 

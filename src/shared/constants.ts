@@ -36,13 +36,13 @@ export interface MovementConfig {
 
 export const DEFAULT_MOVEMENT: MovementConfig = {
   gravity: 800 * HU,
-  maxSpeed: 300 * HU,
+  maxSpeed: 210 * HU,
   accelerate: 10,
   airAccelerate: 12,
   airSpeedCap: 30 * HU,
   // stops in ~0.25 s from a run (Source: 4–6; GravWars is snappier)
   friction: 9,
-  stopSpeed: 80 * HU,
+  stopSpeed: 70 * HU,
   // a tap: ~1.3 m; held: ~3.3 m (JUMP_HOLD in movement.ts)
   jumpSpeed: 286 * HU,
   stepHeight: 18 * HU,

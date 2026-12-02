@@ -25,10 +25,10 @@ export const REVOLVER_RICOCHET_DAMAGE = 20;
 export const REVOLVER_RICOCHET_RANGE = 28;
 
 export const CROSSBOW_LEVELS: readonly CrossbowLevel[] = [
-  { level: 0, damage: 5, blockDamage: 15, width: 0.25, reload: 0.375, push: 0.8, speed: 180 },
-  { level: 1, damage: 10, blockDamage: 35, width: 1.0, reload: 1.125, push: 2.2, speed: 45 },
-  { level: 2, damage: 25, blockDamage: 75, width: 1.75, reload: 1.875, push: 4.5, speed: 24 },
-  { level: 3, damage: 60, blockDamage: 140, width: 2.5, reload: 2.625, push: 8.5, speed: 5 },
+  { level: 0, damage: 5, blockDamage: 15, width: 0.25, reload: 0.375, push: 0.8, speed: 270 },
+  { level: 1, damage: 10, blockDamage: 35, width: 1.0, reload: 1.125, push: 2.2, speed: 67.5 },
+  { level: 2, damage: 25, blockDamage: 75, width: 1.75, reload: 1.875, push: 4.5, speed: 36 },
+  { level: 3, damage: 60, blockDamage: 140, width: 2.5, reload: 2.625, push: 8.5, speed: 7.5 },
 ];
 
 export function crossbowSpec(chargeT: number): CrossbowLevel {

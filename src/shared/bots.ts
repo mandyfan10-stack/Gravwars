@@ -138,7 +138,8 @@ export class BotManager {
           route: null, routeKey: '', routePts: [], strictAt: undefined, wp: 0, detour: null, checkT: 0, progressT: 0, bestDist: Infinity, stuckT: 0,
           jumpT: 0, breach: null, breachT: 0, wedgeT: 0, frozenT: 0, anchor: new Vector3(), nudgeT: 0, nudge: new Vector3(), buildT: 0, blocked: false, strandT: 0, strands: 0, stand: slot, standT: 0, patrol: slot, patrolT: 0,
           rocketFort: false, farT: 0, hesitateT: 0, mistakeT: this.rng.range(8, 20), fishT: 0, fishAt: 0, caught: 0, fishing: false, genWait: 0, eatT: 0, lootT: 0,
-          nadeT: 0, rocketT: 0, woodRegenT: 0, pick: null, pickT: 0, hurtBy: -1, hurtT: -99, searchPos: null, searchT: 0, avoid: new Map(), laneFailures: new Map(), tryActiveReload: false,
+          nadeT: 0, rocketT: 0, woodRegenT: 0, pick: null, pickT: 0, hurtBy: -1, hurtT: -99, searchPos: null, searchT: 0, avoid: new Map(), laneFailures: new Map(),
+          strafeDir: slot % 2 === 0 ? 1 : -1, strafeT: 0.9 + slot * 0.35, tryActiveReload: false,
           earned: 0, spent: 0, built: 0, builtAt: -99, taken: 0, bought: [],
           prevPos: new Vector3(), status: '',
         };

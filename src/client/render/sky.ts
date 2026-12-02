@@ -1,10 +1,10 @@
 import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 
-/** Warm golden-amber air inside the world (fog colour matching the Dyson-sphere city skybox). */
-export const HAZE = 0xd8c394;
+/** Warm-neutral sunlit daylight air inside the world (balanced City-17-style haze without cold blue or heavy yellow cast). */
+export const HAZE = 0xcbc7bc;
 
 /**
- * Warm hazy dome: used for image-based lighting (IBL), matching the warm golden city skybox.
+ * Balanced warm-neutral daylight dome: used for image-based lighting (IBL).
  */
 export function createSky() {
   const mat = new ShaderMaterial({
@@ -30,8 +30,10 @@ export function createSky() {
         vec3 d = normalize(vDir);
         float s = max(dot(d, sunDir), 0.0);
         float h = dot(d, upDir);
-        vec3 col = mix(haze * vec3(1.04, 0.96, 0.84), haze * vec3(0.95, 0.92, 0.82), smoothstep(-0.4, 0.9, h));
-        col += vec3(1.0, 0.84, 0.52) * (pow(s, 4.0) * 0.4 + pow(s, 32.0) * 0.85) * sunStrength;
+        vec3 horizonCol = haze * vec3(1.04, 1.02, 0.98);
+        vec3 zenithCol = vec3(0.62, 0.72, 0.80);
+        vec3 col = mix(horizonCol, zenithCol, smoothstep(-0.2, 0.85, h));
+        col += vec3(1.0, 0.94, 0.82) * (pow(s, 4.0) * 0.30 + pow(s, 32.0) * 0.70) * sunStrength;
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -93,17 +95,17 @@ export function createSpace() {
       }
 
       vec3 citySurface(vec2 uv, float depthFade) {
-        // Base sandy-beige street/plaza color
-        vec3 roadCol = vec3(0.75, 0.68, 0.53);
+        // Warm-neutral European stone/asphalt street color
+        vec3 roadCol = vec3(0.66, 0.64, 0.60);
         vec3 col = roadCol;
 
-        // Winding turquoise river with grassy olive-green banks
+        // Winding clear river with natural muted-fresh banks
         float riverWave = sin(uv.x * 0.55) * 1.35 + cos(uv.x * 0.23 + 1.4) * 0.9;
         float riverDist = abs(uv.y - riverWave);
         float bankMask = 1.0 - smoothstep(0.55, 1.45, riverDist);
         float waterMask = 1.0 - smoothstep(0.28, 0.58, riverDist);
-        vec3 grassCol = mix(vec3(0.42, 0.50, 0.21), vec3(0.52, 0.58, 0.27), noise2(uv * 6.0));
-        vec3 waterCol = mix(vec3(0.28, 0.68, 0.72), vec3(0.48, 0.84, 0.85), noise2(uv * 8.0 + vec2(time * 0.08, 0.0)));
+        vec3 grassCol = mix(vec3(0.34, 0.50, 0.28), vec3(0.43, 0.58, 0.33), noise2(uv * 6.0));
+        vec3 waterCol = mix(vec3(0.22, 0.54, 0.68), vec3(0.38, 0.68, 0.78), noise2(uv * 8.0 + vec2(time * 0.08, 0.0)));
         col = mix(col, grassCol, bankMask);
         col = mix(col, waterCol, waterMask);
 
@@ -121,13 +123,13 @@ export function createSpace() {
 
           if (inBlock > 0.01) {
             if (h < 0.20) {
-              // Green park block with dark-green tree clusters and small cyan pond
-              vec3 parkCol = mix(vec3(0.43, 0.51, 0.22), vec3(0.35, 0.44, 0.17), noise2(grid * 4.0));
+              // Natural green park block with deep-green tree clusters and pond
+              vec3 parkCol = mix(vec3(0.34, 0.50, 0.28), vec3(0.27, 0.43, 0.22), noise2(grid * 4.0));
               float trees = smoothstep(0.45, 0.68, fbm2(grid * 6.5));
-              parkCol = mix(parkCol, vec3(0.22, 0.31, 0.10), trees * 0.85);
+              parkCol = mix(parkCol, vec3(0.18, 0.32, 0.14), trees * 0.85);
               if (h2 > 0.55) {
                 float pond = 1.0 - smoothstep(0.16, 0.24, length(cellUv - vec2(0.5)));
-                parkCol = mix(parkCol, vec3(0.38, 0.76, 0.79), pond);
+                parkCol = mix(parkCol, vec3(0.28, 0.62, 0.74), pond);
               }
               col = mix(col, parkCol, inBlock);
             } else {
@@ -140,28 +142,28 @@ export function createSpace() {
               // Courtyard opening in the middle of some blocks
               bool isCourtyard = (subId.x == 1.0 && subId.y == 1.0 && h2 > 0.35);
               if (isCourtyard) {
-                vec3 yardCol = mix(vec3(0.56, 0.50, 0.38), vec3(0.38, 0.46, 0.20), step(0.5, sh));
+                vec3 yardCol = mix(vec3(0.60, 0.59, 0.56), vec3(0.33, 0.48, 0.26), step(0.5, sh));
                 col = mix(col, yardCol, inBlock);
               } else {
                 // Facade vs pitched terracotta roof
                 float facadeBand = smoothstep(0.58, 0.64, subUv.y);
                 // Terracotta roof with tile ridges and gable shadow
-                vec3 roofA = vec3(0.77, 0.43, 0.27);
-                vec3 roofB = vec3(0.61, 0.32, 0.19);
+                vec3 roofA = vec3(0.75, 0.43, 0.28);
+                vec3 roofB = vec3(0.59, 0.32, 0.20);
                 float pitch = step(0.5, fract((subUv.x + subUv.y * 0.35) * 2.0));
                 float shingles = sin(subUv.x * 42.0) * 0.04 + sin(subUv.y * 36.0) * 0.04;
                 vec3 roofCol = mix(roofA, roofB, pitch * 0.65 + sh * 0.25) + shingles;
 
-                // Facade palette (warm cream, olive-green, muted slate-blue, brick-red)
-                vec3 wallCol = sh < 0.35 ? vec3(0.76, 0.69, 0.55)
-                  : sh < 0.60 ? vec3(0.55, 0.62, 0.45)
-                  : sh < 0.80 ? vec3(0.52, 0.61, 0.66)
-                  : vec3(0.68, 0.35, 0.27);
+                // Facade palette (warm-neutral limestone, sage, dusty slate, weathered brick)
+                vec3 wallCol = sh < 0.35 ? vec3(0.80, 0.78, 0.73)
+                  : sh < 0.60 ? vec3(0.64, 0.70, 0.66)
+                  : sh < 0.80 ? vec3(0.58, 0.65, 0.71)
+                  : vec3(0.72, 0.44, 0.36);
 
                 // Window grid on the facade band
                 vec2 winUv = fract(subUv * vec2(5.0, 6.0));
                 float win = step(0.24, winUv.x) * step(winUv.x, 0.76) * step(0.22, winUv.y) * step(winUv.y, 0.78);
-                vec3 winCol = mix(vec3(0.25, 0.28, 0.30), vec3(0.82, 0.85, 0.78), step(0.65, hash2(subId + floor(subUv * 5.0))));
+                vec3 winCol = mix(vec3(0.26, 0.27, 0.29), vec3(0.86, 0.85, 0.80), step(0.65, hash2(subId + floor(subUv * 5.0))));
                 wallCol = mix(wallCol, winCol, win * 0.75);
 
                 vec3 bldCol = mix(roofCol, wallCol, facadeBand);
@@ -196,22 +198,22 @@ export function createSpace() {
 
         vec3 city = citySurface(cityUv, depthFade);
 
-        // Soft drifting warm cloud/steam wisps over the city
+        // Soft drifting warm-neutral daylight mist over the city
         float clouds = fbm2(cityUv * 0.45 + vec2(time * 0.015, -time * 0.01));
-        vec3 hazeCol = vec3(0.86, 0.77, 0.58);
-        city = mix(city, hazeCol, smoothstep(0.42, 0.82, clouds) * 0.32);
+        vec3 hazeCol = vec3(0.80, 0.78, 0.73);
+        city = mix(city, hazeCol, smoothstep(0.42, 0.82, clouds) * 0.34);
 
-        // Distance atmospheric perspective towards the glowing golden core at the ends of the cylinder
-        vec3 coreGlow = vec3(1.0, 0.86, 0.48);
+        // Distance atmospheric perspective towards the sunlit daylight core at the ends of the cylinder
+        vec3 coreGlow = vec3(1.0, 0.94, 0.82);
         city = mix(city, mix(hazeCol, coreGlow, 0.55), smoothstep(0.0, 1.0, depthFade) * 0.78);
 
-        // Radiant golden-yellow sun core at the vanishing points (hidden in Skirmish)
+        // Sunlit warm-white core at the vanishing points (hidden in Skirmish)
         if (hasSun > 0.5) {
           float pole = max(abs(z), 0.0);
           float core = smoothstep(0.84, 0.998, pole);
           float rays = 0.5 + 0.5 * sin(angle * 16.0 + fbm2(vec2(angle * 4.0, time * 0.05)) * 5.0);
-          city += vec3(1.0, 0.82, 0.38) * pow(pole, 7.0) * (0.55 + 0.25 * rays);
-          city = mix(city, vec3(1.0, 0.97, 0.82), pow(core, 2.2));
+          city += vec3(1.0, 0.93, 0.76) * pow(pole, 7.0) * (0.48 + 0.22 * rays);
+          city = mix(city, vec3(1.0, 0.97, 0.89), pow(core, 2.2));
         }
 
         gl_FragColor = vec4(city, 1.0);

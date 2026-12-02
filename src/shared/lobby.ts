@@ -59,7 +59,7 @@ export function applyMatchRules(m?: Partial<LobbyMultipliers>) {
   Object.assign(MATCH_RULES, DEFAULT_MULTIPLIERS, m ?? {});
 }
 
-/** Who plays: up to five teams × N seats (default 5, up to 10 in extreme settings). A team with nobody in it gets no face. */
+/** Who plays: up to four teams × N seats (default 5, up to 10 in extreme settings). A team with nobody in it gets no face. */
 export interface LobbyConfig {
   seats: Record<TeamId, Seat[]>;
   /** Match mode: standard cube (6 islands), duel (4 islands: 2 opposing bases + 2 side neutral islands), or solo sandbox. */
@@ -93,7 +93,7 @@ export function setSeatsPerTeam(c: LobbyConfig, count: number) {
   }
 }
 
-/** The classic setup: you in red, two bots in blue/green/yellow (purple starts empty unless enabled). */
+/** The classic setup: you in red, two bots in blue/green/yellow. */
 export function defaultLobby(difficulty: Difficulty = 'normal'): LobbyConfig {
   const seats = Object.fromEntries(TEAMS.map((t) => [t.id, empty()])) as Record<TeamId, Seat[]>;
   seats.red[0] = { kind: 'player' };
@@ -185,7 +185,7 @@ export function seatPlayer(c: LobbyConfig, team: TeamId, i: number, playerId?: s
 }
 
 /** Replace any bot seats left in `seats` without breaking existing player seats, returning false if full. */
-export function firstFreeSeat(c: LobbyConfig, preferOrder: TeamId[] = ['blue', 'green', 'yellow', 'purple', 'red']): { team: TeamId; seatIndex: number } | null {
+export function firstFreeSeat(c: LobbyConfig, preferOrder: TeamId[] = ['blue', 'green', 'yellow', 'red']): { team: TeamId; seatIndex: number } | null {
   for (const t of preferOrder) {
     const row = c.seats[t] ?? [];
     const idx = row.findIndex((s) => s === null);
@@ -251,20 +251,27 @@ export function sanitizeLocalLobby(c: LobbyConfig, keepPlayerId = ''): LobbyConf
 export function parseLobby(raw: string | null, difficulty: Difficulty = 'normal'): LobbyConfig {
   try {
     const c = JSON.parse(raw ?? '') as LobbyConfig;
-    if (!c || typeof c !== 'object' || !c.seats) return defaultLobby(difficulty);
+    if (!c || typeof c !== 'object' || !c.seats || typeof c.seats !== 'object' || Array.isArray(c.seats)) return defaultLobby(difficulty);
     const n = Math.max(TEAM_SEATS, Math.min(MAX_TEAM_SEATS, c.seatCount ?? (c.seats.red?.length || TEAM_SEATS)));
-    for (const t of TEAMS) {
-      if (!Array.isArray(c.seats[t.id])) c.seats[t.id] = empty(n);
-      else if (c.seats[t.id].length < n) c.seats[t.id] = [...c.seats[t.id], ...empty(n - c.seats[t.id].length)];
-      else if (c.seats[t.id].length > n) c.seats[t.id] = c.seats[t.id].slice(0, n);
+    const rawSeats = c.seats as Record<string, Seat[]>;
+    const cleanSeats = Object.fromEntries(TEAMS.map((t) => {
+      const row = Array.isArray(rawSeats[t.id]) ? rawSeats[t.id] : empty(n);
+      const sized = row.length < n ? [...row, ...empty(n - row.length)] : row.slice(0, n);
+      return [t.id, sized];
+    })) as Record<TeamId, Seat[]>;
+    const ok = TEAMS.every((t) => Array.isArray(cleanSeats[t.id]) && cleanSeats[t.id].length === n
+      && cleanSeats[t.id].every((s) => s === null || s.kind === 'player' || (s.kind === 'bot' && ['easy', 'normal', 'hard'].includes(s.difficulty))));
+    let players = TEAMS.reduce((sum, t) => sum + cleanSeats[t.id].filter((s) => s?.kind === 'player').length, 0);
+    if (ok && players === 0 && Array.isArray(rawSeats.purple) && rawSeats.purple.some((s) => s?.kind === 'player')) {
+      const idx = Math.max(0, cleanSeats.red.findIndex((s) => s === null));
+      cleanSeats.red[idx] = { kind: 'player' };
+      players = 1;
     }
-    const ok = TEAMS.every((t) => Array.isArray(c.seats?.[t.id]) && c.seats[t.id].length === n
-      && c.seats[t.id].every((s) => s === null || s.kind === 'player' || (s.kind === 'bot' && ['easy', 'normal', 'hard'].includes(s.difficulty))));
-    const players = TEAMS.reduce((sum, t) => sum + c.seats[t.id].filter((s) => s?.kind === 'player').length, 0);
     if (ok && players <= n * TEAMS.length) {
       const seed = normalizeSeed(c.seed);
       return {
         ...c,
+        seats: cleanSeats,
         mode: c.mode === 'sandbox' || c.mode === 'duel' || c.mode === 'skirmish' ? c.mode : 'standard',
         seatCount: n,
         ...(seed !== undefined ? { seed } : { seed: undefined }),

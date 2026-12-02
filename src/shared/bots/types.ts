@@ -20,6 +20,7 @@ export const BOT = {
   defendRadius: 14,
   /** Delay between first seeing an enemy and opening fire. */
   reaction: 0.45,
+  turnSpeed: 7.5,
   /** Aim error, radians (1 sigma-ish). */
   spread: 0.03,
   /** Share of a moving target's lead the bot gets right (bullets are slow: aim where the enemy will be). */
@@ -61,13 +62,13 @@ export const DIFFICULTY_LABEL: Record<Difficulty, string> = { easy: 'Лёгка�
 const NORMAL = { ...BOT };
 const DIFFICULTY: Record<Difficulty, Partial<typeof BOT>> = {
   easy: {
-    sightRange: 24, reaction: 0.8, spread: 0.06, lead: 0.45, burst: 3, burstPause: 0.9,
+    sightRange: 24, reaction: 0.8, turnSpeed: 5.0, spread: 0.06, lead: 0.45, burst: 3, burstPause: 0.9,
     firstAttack: 120, attackStagger: 45, reattack: 50, targetPlayerChance: 0.4,
     fishSkill: 0.55, mistakes: 0.35, patience: 140, answer: 0.35, healAt: 25, rally: 6, join: 0.15,
   },
   normal: {},
   hard: {
-    sightRange: 36, reaction: 0.3, spread: 0.02, lead: 1, burst: 6, burstPause: 0.45,
+    sightRange: 36, reaction: 0.3, turnSpeed: 10.5, spread: 0.02, lead: 1, burst: 6, burstPause: 0.45,
     firstAttack: 40, attackStagger: 18, reattack: 15, targetPlayerChance: 0.7, respawnDelay: 7,
     fishSkill: 0.92, mistakes: 0.05, patience: 60, answer: 0.85, healAt: 50, rally: 14, join: 0.45,
   },
@@ -271,6 +272,9 @@ export interface Bot {
   avoid: Map<string, number>;
   /** Learned failure count per lane / face so the bot avoids dangerous routes it failed on before. */
   laneFailures: Map<string, number>;
+  /** Combat strafe direction (+1 / -1) and timer before next reversal. */
+  strafeDir: number;
+  strafeT: number;
   /** Whether this bot will hit the active reload green zone on its current reload. */
   tryActiveReload: boolean;
   /** Totals (tests, debug): money earned (sales, drops, kills) / spent, pieces built, pickups taken, purchases. */

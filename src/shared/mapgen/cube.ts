@@ -5,7 +5,7 @@ import type { GameMode } from '../lobby';
 import { frameForUp, Rng } from '../math';
 import { TEAMS, TeamDef } from '../teams';
 import { Builder, FaceDef, FaceId, FaceNav, Frame, key, LaneDef, LanePiece, MapData, plate, V3, XZ } from './core';
-import { barrier, bench, bin, BLOCK, hydrant, lamp, SW, TILE, tileCurbs } from './props';
+import { barrier, bench, bin, BLOCK, hydrant, lamp, SW, TILE, tileCurbs, wire } from './props';
 import { ABYSS, abyssRect, fillTile, hallNav, OWN_GROUND, parkCars, pondRect, PONDS, Tile, TileKind } from './tiles';
 
 const S = WORLD.cubeHalf;
@@ -151,7 +151,7 @@ interface RoadHolePlan { rect: Rect2; mx: number; mz: number; horiz: boolean }
 interface FacePlan { id: FaceId; team: TeamDef | null; f: Frame; tiles: Tile[]; seams: XZ[]; holes: RoadHolePlan[]; nav: FaceNav }
 
 const POOL: TileKind[] = [
-  'tower', 'tower', 'office', 'office', 'houses', 'houses', 'houses',
+  'tower', 'tower', 'office', 'office', 'houses', 'houses', 'alley', 'alley',
   'park', 'pond', 'greenpond', 'parking', 'construction', 'plaza',
   'museum', 'abyss', 'pipes', 'pipeline', 'bar', 'store', 'court',
 ];
@@ -223,14 +223,14 @@ function faceGround(b: Builder, p: FacePlan, outerRimCheck = true) {
     const hole = PONDS[t.kind] ? pondRect(t.kind, cx, cz) : isAbyss ? abyssRect(t.kind, cx, cz) : null;
     const holesHere: Rect2[] = hole ? [hole, ...allTileHoles] : allTileHoles;
     const topRects = subtractHoles([{ x0: cx - H, z0: cz - H, x1: cx + H, z1: cz + H }], holesHere);
-    for (const r of topRects) b.span(f, r.x0, -1.5, r.z0, r.x1, 0, r.z1, 0x77736d, 'asphalt');
+    for (const r of topRects) b.span(f, r.x0, -1.5, r.z0, r.x1, 0, r.z1, 0x626260, 'asphalt');
     const subRects = subtractHoles(
       [{ x0: cx - H + 0.3, z0: cz - H + 0.3, x1: cx + H - 0.3, z1: cz + H - 0.3 }],
       isAbyss ? holesHere : allTileHoles,
     );
-    for (const r of subRects) b.span(f, r.x0, -3.2, r.z0, r.x1, -1.5, r.z1, 0x8f8a80, 'concrete');
+    for (const r of subRects) b.span(f, r.x0, -3.2, r.z0, r.x1, -1.5, r.z1, 0x8d8c86, 'concrete');
     if (!OWN_GROUND.has(t.kind)) {
-      b.block(f, cx, 0, cz, BLOCK, SW / 2, BLOCK, 0xcfc4ac, 'paving');
+      b.block(f, cx, 0, cz, BLOCK, SW / 2, BLOCK, 0xc6c1b4, 'paving');
       if (t.kind !== 'hall') tileCurbs(b, f, cx, cz);
     }
 
@@ -243,7 +243,7 @@ function faceGround(b: Builder, p: FacePlan, outerRimCheck = true) {
         if (di + dj > 0) for (let a = -H + 7; a <= H - 7; a += 3.6) {
           const l = f.local(new Vector3(...s.p(a, 0, 0)));
           if (allTileHoles.some((h) => l.x >= h.x0 - 1.4 && l.x <= h.x1 + 1.4 && l.z >= h.z0 - 1.4 && l.z <= h.z1 + 1.4)) continue;
-          b.box(s, a, 0.015, 0, 0.9, 0.012, 0.08, 0xece6d6, 'paint', false);
+          b.box(s, a, 0.015, 0, 0.9, 0.012, 0.08, 0xeeebe2, 'paint', false);
         }
         continue;
       }
@@ -256,22 +256,22 @@ function faceGround(b: Builder, p: FacePlan, outerRimCheck = true) {
       if (!outerFaceRim) {
         const trimA = di !== 0 ? 4.0 : 0;
         const a0 = -H + (cornerLo ? trimA : 0), a1 = H - (cornerHi ? trimA : 0);
-        if (a1 > a0 + 0.1) b.box(s, (a0 + a1) / 2, -0.75, 2.0, (a1 - a0) / 2, 0.75, 2.0, 0x77736d, 'asphalt');
+        if (a1 > a0 + 0.1) b.box(s, (a0 + a1) / 2, -0.75, 2.0, (a1 - a0) / 2, 0.75, 2.0, 0x626260, 'asphalt');
         const trimC = di !== 0 ? 3.4 : 0;
         const c0 = -H + (cornerLo ? trimC : 0), c1 = H - (cornerHi ? trimC : 0);
-        if (c1 > c0 + 0.1) b.box(s, (c0 + c1) / 2, -2.1, 1.7, (c1 - c0) / 2, 0.6, 1.7, 0x8f8a80, 'concrete');
+        if (c1 > c0 + 0.1) b.box(s, (c0 + c1) / 2, -2.1, 1.7, (c1 - c0) / 2, 0.6, 1.7, 0x8d8c86, 'concrete');
       }
       // Ruined / broken border: jagged concrete & asphalt ledges, gaps, rubble chunks and exposed rebar instead of a straight wall
       const zOff = outerFaceRim ? 0 : 4.0;
       const subZStart = outerFaceRim ? -0.3 : 3.4; // concrete sub-slab / sub-apron outer edge
-      const cornerMargin = outerFaceRim ? 4.5 : 8.5; // keep jagged teeth/shelves clear of perpendicular rim teeth in concave nooks
+      const cornerMargin = outerRimCheck ? (outerFaceRim ? 4.5 : 8.5) : 4.5; // keep jagged teeth/shelves clear of perpendicular rim teeth in concave nooks
       for (let a = -H; a < H; a += PIECE_CELL) {
         const m = a + PIECE_CELL / 2;
         const w = new Vector3(...s.p(m, 0, -0.3));
         const l = f.local(w);
         if (nearSeam(l.x, l.z, 4.5)) {
           // bridge start: chevrons on the road
-          for (let k = 0; k < 3; k++) b.box(s, m, 0.015, -1.2 - k * 1.4, 1.4, 0.012, 0.25, p.team ? p.team.color : 0xe8e2d0, 'paint', false);
+          for (let k = 0; k < 3; k++) b.box(s, m, 0.015, -1.2 - k * 1.4, 1.4, 0.012, 0.25, p.team ? p.team.color : 0xebe8df, 'paint', false);
           continue;
         }
         const inConcaveCorner = (cornerLo && a < -H + cornerMargin) || (cornerHi && a + PIECE_CELL > H - cornerMargin);
@@ -283,21 +283,21 @@ function faceGround(b: Builder, p: FacePlan, outerRimCheck = true) {
           const jx = brng.range(-0.2, 0.2);
           const hx = Math.min(PIECE_CELL * brng.range(0.32, 0.45), PIECE_CELL * 0.48 - Math.abs(jx));
           b.box(s, m + jx, -drop - thick, zOff + jut, hx, thick, jut,
-            brng.chance(0.5) ? 0x77736d : 0x8f8a80, brng.chance(0.5) ? 'asphalt' : 'concrete', false);
+            brng.chance(0.5) ? 0x626260 : 0x8d8c86, brng.chance(0.5) ? 'asphalt' : 'concrete', false);
         }
         // lower broken under-slab shelf & sticking-out rebar (anchored to concrete sub-slab edge so back face is never exposed or coplanar with upper teeth)
         if (!inConcaveCorner && brng.chance(0.55)) {
           const jut2 = brng.range(0.8, 2.6);
           const shelfHalfZ = jut2 * 0.7;
-          b.box(s, m, -2.1, subZStart + shelfHalfZ, PIECE_CELL * 0.42, 0.55, shelfHalfZ, 0x847e74, 'concrete', false);
-          b.box(s, m + brng.range(-0.5, 0.5), di !== 0 ? -1.85 : -2.05, subZStart + shelfHalfZ * 2 + 0.45, 0.06, 0.06, 0.45, 0x3b3530, 'metal', false);
+          b.box(s, m, -2.1, subZStart + shelfHalfZ, PIECE_CELL * 0.42, 0.55, shelfHalfZ, 0x807e78, 'concrete', false);
+          b.box(s, m + brng.range(-0.5, 0.5), di !== 0 ? -1.85 : -2.05, subZStart + shelfHalfZ * 2 + 0.45, 0.06, 0.06, 0.45, 0x3b3a38, 'metal', false);
         }
         // broken kerb / rubble fragments along the edge (kept clear of the road x = TILE/2 so tests can walk off cleanly)
         const onMainRoad = Math.abs(l.x - H) < 3.5 || Math.abs(l.x + H) < 3.5 || Math.abs(l.z - H) < 3.5 || Math.abs(l.z + H) < 3.5;
         if (!inConcaveCorner && !onMainRoad && brng.chance(0.48)) {
           const rh = brng.range(0.14, 0.36);
           b.box(s, m + brng.range(-0.4, 0.4), rh, zOff - brng.range(0.2, 0.7), brng.range(0.4, 0.95), rh, brng.range(0.28, 0.55),
-            brng.chance(0.6) ? 0x9e9789 : 0x6f6b65, 'stone', false);
+            brng.chance(0.6) ? 0x979690 : 0x676662, 'stone', false);
         }
       }
     }
@@ -346,6 +346,20 @@ function faceStreets(b: Builder, p: FacePlan, rng: Rng) {
       const s = f.sub(cx + di * H, 0, cz + dj * H, Math.atan2(di, dj));
       const toFace = (a: number, z: number) => f.local(new Vector3(...s.p(a, 0, z)));
       parkCars(b, s, rng, H, rim, (a) => { const l = toFace(a, -4.9); return clear(l.x, l.z); });
+      if (!rim && di + dj > 0 && rng.chance(0.28)) {
+        const mid = toFace(0, 0);
+        if (!clear(mid.x, mid.z)) {
+          // Overhead City-17 steel walkway bridge + sagging wires across the street (cars drive cleanly below y = 5.35 m)
+          b.span(s, -1.0, 5.35, -6.25, 1.0, 5.65, 6.25, 0x3b3f44, 'metal');
+          for (const sx of [-0.94, 0.94]) b.span(s, sx - 0.04, 5.65, -6.2, sx + 0.04, 6.5, 6.2, 0x26292d, 'metal');
+          for (const sz of [-6.45, 6.45]) b.span(s, -0.15, SW, sz - 0.15, 0.15, 5.65, sz + 0.15, 0x2f3338, 'metal');
+          wire(b, s, [-4.2, 6.2, -6.4], [4.6, 6.4, 6.4], 0.55);
+          wire(b, s, [4.0, 6.5, -6.4], [-3.8, 6.1, 6.4], 0.50);
+          // Shoulder jersey barriers tucking the curb lanes slightly inward without blocking car traffic
+          barrier(b, s, -3.5, -4.85, 0);
+          barrier(b, s, 3.5, 4.85, 0);
+        }
+      }
       if (rim && rng.chance(0.4)) {
         const a = rng.range(-H + 7, H - 7);
         const l = toFace(a, -2);

@@ -9,7 +9,7 @@ import { HAZE } from './sky';
  */
 export function waterMaterial() {
   const uniforms = { uTime: { value: 0 } };
-  const deep = new Color(0x123e44), shallow = new Color(0x2f8a8a), horizon = new Color(HAZE), zenith = new Color(0x9db3c2);
+  const deep = new Color(0x163c46), shallow = new Color(0x2d7d82), horizon = new Color(HAZE), zenith = new Color(0x8ea4b5);
   const mat = new MeshPhysicalMaterial({
     color: deep, roughness: 0.08, metalness: 0, envMapIntensity: 0, ior: 1.333, specularIntensity: 1,
     transparent: true, opacity: 0.9,

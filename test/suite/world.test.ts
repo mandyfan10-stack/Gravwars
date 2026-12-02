@@ -434,13 +434,13 @@ export function runWorldTests(h: SimHarness) {
     cw.createCollider(R.ColliderDesc.cuboid(20, 1, 20).setTranslation(0, -1, 0));
     cw.step();
     const cbs = new Combat(R, cw, map);
-    cbs.targets.push({ id: 42, team: 'purple', center: new Vector3(0, 1, 0), up: new Vector3(0, 1, 0), hp: MAX_HP, alive: true, respawnIn: -1 });
+    cbs.targets.push({ id: 42, team: 'yellow', center: new Vector3(0, 1, 0), up: new Vector3(0, 1, 0), hp: MAX_HP, alive: true, respawnIn: -1 });
     const bolt = cbs.fire('crossbow', 42, new Vector3(0, 1.4, 0), new Vector3(0, 0, -1), new Vector3(), new Vector3(0, -1, 0), 1);
-    check('crossbow bolt carries shooter team id', bolt.team === 'purple', `team=${bolt.team}`);
+    check('crossbow bolt carries shooter team id', bolt.team === 'yellow', `team=${bolt.team}`);
 
     const sb = defaultLobby();
     sb.mode = 'sandbox';
-    for (const tid of ['blue', 'green', 'yellow', 'purple'] as const) sb.seats[tid] = [null, null, null, null, null];
+    for (const tid of ['blue', 'green', 'yellow'] as const) sb.seats[tid] = [null, null, null, null, null];
     check('sandbox mode allows solo launch with 1 active team', lobbyProblem(sb) === null && activeTeams(sb).length === 1);
 
     const dm = generateMap(77, 'red', ['red', 'blue'], 'duel');
@@ -669,7 +669,7 @@ export function runWorldTests(h: SimHarness) {
       return { zFight, buriedDecals };
     };
     const allKinds: TileKind[] = [
-      'tower', 'office', 'houses', 'parking', 'construction', 'park', 'pond', 'greenpond',
+      'tower', 'office', 'houses', 'alley', 'parking', 'construction', 'park', 'pond', 'greenpond',
       'plaza', 'abyss', 'pipes', 'pipeline', 'bar', 'store', 'court', 'museum', 'market', 'square', 'hall',
     ];
     let tileHits = 0, tileBuried = 0;
@@ -690,7 +690,7 @@ export function runWorldTests(h: SimHarness) {
     const skirScan = scanMap(sm);
     const totalZF = tileHits + stdScan.zFight + duelScan.zFight + skirScan.zFight;
     const totalBD = tileBuried + stdScan.buriedDecals + duelScan.buriedDecals + skirScan.buriedDecals;
-    check('map geometry has zero exposed coplanar Z-fighting and zero buried decals across all 19 tiles and all modes',
+    check('map geometry has zero exposed coplanar Z-fighting and zero buried decals across all 20 tiles and all modes',
       totalZF === 0 && totalBD === 0,
       `tiles=${tileHits}/${tileBuried} std=${stdScan.zFight}/${stdScan.buriedDecals} duel=${duelScan.zFight}/${duelScan.buriedDecals} skir=${skirScan.zFight}/${skirScan.buriedDecals}`);
   }

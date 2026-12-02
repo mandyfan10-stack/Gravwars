@@ -39,30 +39,40 @@ const tube = (r: number, len: number, seg = 10) => new CylinderGeometry(r, r, le
 
 export function pistolModel(): GunModel {
   const root = new Group();
-  const st = steel(), pl = polymer(), bl = blued();
-  // frame: dust cover, grip with a rake, trigger guard
-  root.add(part(box(0.027, 0.02, 0.15), pl, 0, 0.012, -0.045));
-  root.add(part(box(0.029, 0.105, 0.048, 0.006), pl, 0, -0.045, 0.012, -0.28));
-  root.add(part(box(0.031, 0.012, 0.03), pl, 0, 0.004, 0.03)); // beaver tail
-  root.add(part(box(0.006, 0.006, 0.05, 0), pl, 0, -0.024, -0.04)); // guard bottom
-  root.add(part(box(0.006, 0.026, 0.006, 0), pl, 0, -0.011, -0.064)); // guard front
+  const st = new MeshStandardMaterial({ color: 0x3b4046, roughness: 0.34, metalness: 0.82 });
+  const pl = polymer(), bl = blued();
+  const sightDot = new MeshStandardMaterial({ color: 0x7effb2, emissive: 0x3ee87e, emissiveIntensity: 1.35, roughness: 0.25 });
+  // polymer frame: dust cover with under-barrel Picatinny rail, ergonomic grip, beaver tail, trigger guard
+  root.add(part(box(0.028, 0.019, 0.165, 0.003), pl, 0, 0.012, -0.052));
+  for (let z = -0.125; z <= -0.075; z += 0.012) root.add(part(box(0.022, 0.005, 0.006, 0), bl, 0, 0.001, z)); // rail slots
+  root.add(part(box(0.03, 0.106, 0.048, 0.007), pl, 0, -0.045, 0.012, -0.28));
+  root.add(part(box(0.032, 0.068, 0.032, 0.003), bl, 0, -0.047, 0.013, -0.28)); // textured grip panel
+  root.add(part(box(0.031, 0.012, 0.034, 0.004), pl, 0, 0.004, 0.032)); // beaver tail
+  root.add(part(box(0.007, 0.008, 0.009, 0.002), st, -0.016, -0.008, -0.005)); // mag release
+  root.add(part(box(0.006, 0.006, 0.052, 0), pl, 0, -0.024, -0.04)); // guard bottom
+  root.add(part(box(0.006, 0.026, 0.006, 0), pl, 0, -0.011, -0.065)); // guard front
   root.add(part(box(0.005, 0.018, 0.005, 0), st, 0, -0.008, -0.025, 0.25)); // trigger
-  // slide: serrations at the back, sights, ejection port
+  // contoured two-tone steel slide: front & rear serrations, ejection port + visible barrel, glowing 3-dot tritium sights
   const slide = new Group();
-  slide.add(part(box(0.026, 0.03, 0.19, 0.004), st, 0, 0.037, -0.05));
-  for (let i = 0; i < 6; i++) slide.add(part(box(0.0275, 0.022, 0.0025, 0), bl, 0, 0.037, 0.025 + i * 0.0055));
-  slide.add(part(box(0.006, 0.006, 0.006, 0), bl, 0, 0.055, -0.138)); // front sight
-  slide.add(part(box(0.02, 0.007, 0.007, 0), bl, 0, 0.055, 0.034)); // rear sight
-  slide.add(part(box(0.0265, 0.012, 0.035, 0), bl, 0.0012, 0.043, -0.03)); // port
+  slide.add(part(box(0.027, 0.029, 0.195, 0.005), st, 0, 0.037, -0.052));
+  slide.add(part(box(0.021, 0.006, 0.192, 0.002), st, 0, 0.052, -0.052)); // beveled top rib
+  for (let i = 0; i < 6; i++) slide.add(part(box(0.0282, 0.021, 0.0026, 0), bl, 0, 0.037, 0.022 + i * 0.0055)); // rear serrations
+  for (let i = 0; i < 4; i++) slide.add(part(box(0.0282, 0.018, 0.0024, 0), bl, 0, 0.037, -0.125 + i * 0.0055)); // front serrations
+  slide.add(part(box(0.006, 0.008, 0.008, 0.001), bl, 0, 0.058, -0.14)); // front sight blade
+  slide.add(part(box(0.003, 0.003, 0.002, 0), sightDot, 0, 0.059, -0.136)); // front tritium dot
+  slide.add(part(box(0.022, 0.008, 0.008, 0.001), bl, 0, 0.058, 0.036)); // rear sight
+  for (const sx of [-0.007, 0.007]) slide.add(part(box(0.0025, 0.003, 0.002, 0), sightDot, sx, 0.059, 0.04)); // rear tritium dots
+  slide.add(part(box(0.0275, 0.013, 0.036, 0), bl, 0.0014, 0.044, -0.032)); // ejection port
+  slide.add(part(tube(0.0062, 0.034), st, 0.002, 0.042, -0.032)); // visible chamber
   root.add(slide);
-  root.add(part(tube(0.0065, 0.012), bl, 0, 0.037, -0.149)); // muzzle crown
-  // magazine: only the base plate shows under the grip
+  root.add(part(tube(0.0072, 0.016), bl, 0, 0.037, -0.153)); // crowned muzzle
+  // magazine: base plate & body
   const mag = new Group();
   mag.add(part(box(0.022, 0.1, 0.034, 0), bl, 0, -0.05, 0.0, -0.28));
-  mag.add(part(box(0.03, 0.012, 0.046, 0.003), pl, 0, -0.103, 0.026, -0.28));
+  mag.add(part(box(0.031, 0.013, 0.048, 0.003), pl, 0, -0.103, 0.026, -0.28));
   mag.position.set(0, 0, 0);
   root.add(mag);
-  return { root, mag, slide, muzzle: new Vector3(0, 0.037, -0.16) };
+  return { root, mag, slide, muzzle: new Vector3(0, 0.037, -0.164) };
 }
 
 export function rifleModel(): GunModel {
@@ -231,37 +241,78 @@ export function hookGunModel(teamColor: number): GunModel {
 
 export function crossbowModel(teamColor = 0x38d8ff): GunModel {
   const root = new Group();
-  const st = steel(), bl = blued(), wd = wood(), pl = polymer();
-  const teamGlow = new MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 1.85, roughness: 0.22 });
-  // Stock, flight track, pistol grip, and scope rail
-  root.add(part(box(0.042, 0.048, 0.48, 0.006), wd, 0, 0.02, -0.14));
-  root.add(part(box(0.028, 0.016, 0.46, 0.002), st, 0, 0.048, -0.15)); // flight rail
-  root.add(part(box(0.038, 0.068, 0.22, 0.01), wd, 0, -0.005, 0.18, 0.1)); // buttstock
-  root.add(part(box(0.034, 0.095, 0.042, 0.006), pl, 0, -0.045, 0.04, -0.32)); // pistol grip
-  root.add(part(box(0.006, 0.006, 0.06, 0), bl, 0, -0.012, 0.0)); // guard
-  // Optical scope on top of the receiver
-  root.add(part(tube(0.014, 0.15, 10), bl, 0, 0.082, -0.04));
-  root.add(part(box(0.012, 0.022, 0.02, 0), st, 0, 0.064, -0.08));
-  root.add(part(box(0.012, 0.022, 0.02, 0), st, 0, 0.064, 0.0));
-  // Front bow prod & limbs (left and right)
-  root.add(part(box(0.11, 0.028, 0.045, 0.006), bl, 0, 0.038, -0.38));
+  const st = steel(), bl = blued(), pl = polymer();
+  const copper = new MeshStandardMaterial({ color: 0xb86834, roughness: 0.38, metalness: 0.78 });
+  const rubber = new MeshStandardMaterial({ color: 0x16171a, roughness: 0.92, metalness: 0 });
+  const lens = new MeshStandardMaterial({ color: 0x3d88b5, emissive: 0x143a54, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.25 });
+  const teamGlow = new MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 1.9, roughness: 0.2 });
+
+  // HL2-style industrial resistance chassis: slotted steel body, upper guide track, skeletal rebar buttstock
+  root.add(part(box(0.046, 0.052, 0.44, 0.005), bl, 0, 0.024, -0.15));
+  root.add(part(box(0.052, 0.018, 0.42, 0.003), st, 0, 0.052, -0.17)); // flight track deck
+  root.add(part(box(0.014, 0.008, 0.42, 0.002), teamGlow, 0, 0.059, -0.17)); // heated rail channel
   for (const s of [-1, 1]) {
-    root.add(part(box(0.22, 0.018, 0.028, 0.004), st, s * 0.14, 0.04, -0.35, 0, s * 0.28, 0));
-    root.add(part(new CylinderGeometry(0.024, 0.024, 0.016, 10), bl, s * 0.24, 0.04, -0.32)); // cam wheel
+    root.add(part(box(0.01, 0.014, 0.36, 0.002), st, s * 0.022, 0.06, -0.18)); // rail side lips
   }
-  // Bowstring + nock carrier (`slide` moves back along +Z as charge increases)
+
+  // Skeletal welded rebar buttstock + rubber shoulder pad + angled grip + trigger guard
+  root.add(part(tube(0.007, 0.24, 8), st, 0, 0.022, 0.17)); // top rebar tube
+  root.add(part(tube(0.006, 0.25, 8), st, 0, -0.028, 0.16, 0.22)); // lower diagonal strut
+  root.add(part(box(0.036, 0.115, 0.026, 0.006), rubber, 0, -0.014, 0.295)); // rubber butt pad
+  root.add(part(box(0.034, 0.105, 0.044, 0.007), rubber, 0, -0.046, 0.035, -0.32)); // pistol grip
+  root.add(part(box(0.007, 0.007, 0.064, 0), bl, 0, -0.012, -0.008)); // guard bottom
+  root.add(part(box(0.007, 0.024, 0.007, 0), bl, 0, 0.0, -0.038)); // guard front
+  root.add(part(box(0.005, 0.018, 0.005, 0), copper, 0, -0.002, -0.008, 0.28)); // brass/copper trigger
+
+  // Dual lateral copper induction coils + power cables + 3 charge indicator segments on left flank
+  for (const s of [-1, 1]) {
+    root.add(part(tube(0.017, 0.09, 10), copper, s * 0.036, 0.032, -0.15));
+    for (let i = 0; i < 4; i++) {
+      root.add(part(new TorusGeometry(0.019, 0.0035, 6, 10), bl, s * 0.036, 0.032, -0.185 + i * 0.023));
+    }
+    root.add(part(tube(0.0045, 0.12, 6), pl, s * 0.028, 0.01, -0.07, 0.18)); // feed wire
+  }
+  for (let i = 0; i < 3; i++) {
+    root.add(part(box(0.006, 0.008, 0.016, 0.001), teamGlow, -0.025, 0.038, -0.02 - i * 0.024));
+  }
+
+  // Long industrial optical scope with dual steel rings, sunshade bell, and recessed blue lenses
+  root.add(part(tube(0.015, 0.19, 12), bl, 0, 0.095, -0.04));
+  root.add(part(new CylinderGeometry(0.022, 0.016, 0.048, 12).rotateX(Math.PI / 2), st, 0, 0.095, -0.15)); // objective bell
+  root.add(part(new CylinderGeometry(0.019, 0.016, 0.032, 12).rotateX(Math.PI / 2), st, 0, 0.095, 0.062)); // ocular ring
+  root.add(part(tube(0.018, 0.006, 12), lens, 0, 0.095, -0.172));
+  root.add(part(tube(0.014, 0.006, 12), lens, 0, 0.095, 0.076));
+  for (const z of [-0.085, 0.005]) {
+    root.add(part(box(0.016, 0.03, 0.022, 0.002), st, 0, 0.072, z));
+  }
+
+  // Heavy front prod riser + twin split steel bow limbs + cam pulleys + front foot stirrup
+  root.add(part(box(0.13, 0.036, 0.056, 0.006), st, 0, 0.044, -0.39));
+  for (const s of [-1, 1]) {
+    root.add(part(box(0.24, 0.014, 0.024, 0.003), st, s * 0.155, 0.056, -0.355, 0, s * 0.34, 0)); // upper limb
+    root.add(part(box(0.24, 0.014, 0.024, 0.003), bl, s * 0.155, 0.032, -0.355, 0, s * 0.34, 0)); // lower limb
+    root.add(part(new CylinderGeometry(0.026, 0.026, 0.026, 12), copper, s * 0.265, 0.044, -0.312)); // cam pulley
+    root.add(part(new CylinderGeometry(0.012, 0.012, 0.032, 8), bl, s * 0.265, 0.044, -0.312)); // axle
+  }
+  root.add(part(new TorusGeometry(0.048, 0.007, 6, 12, Math.PI).rotateX(Math.PI / 2), st, 0, 0.028, -0.425)); // front stirrup
+
+  // Bowstring + heavy industrial draw-latch (`slide` retracts along +Z on charge)
   const slide = new Group();
   for (const s of [-1, 1]) {
-    slide.add(part(box(0.24, 0.004, 0.004, 0), st, s * 0.12, 0.056, -0.26, 0, -s * 0.24, 0));
+    slide.add(part(box(0.27, 0.004, 0.004, 0), st, s * 0.132, 0.064, -0.255, 0, -s * 0.25, 0));
   }
-  slide.add(part(box(0.024, 0.016, 0.024, 0.003), bl, 0, 0.056, -0.22));
+  slide.add(part(box(0.034, 0.02, 0.03, 0.004), st, 0, 0.064, -0.205));
   root.add(slide);
-  // Loaded bolt (`mag` glows and widens with charge level in shooter's team color)
+
+  // Loaded glowing rebar bolt (`mag` glows white-hot in team color & scales with charge level)
   const mag = new Group();
-  mag.add(part(tube(0.006, 0.34, 8), teamGlow, 0, 0.058, -0.25));
-  mag.add(part(new CylinderGeometry(0.002, 0.014, 0.055, 6).rotateX(-Math.PI / 2), teamGlow, 0, 0.058, -0.44));
+  mag.add(part(tube(0.0075, 0.38, 8), teamGlow, 0, 0.064, -0.26));
+  for (let i = 0; i < 4; i++) {
+    mag.add(part(tube(0.0105, 0.012, 8), st, 0, 0.064, -0.37 + i * 0.065)); // rebar ridges
+  }
+  mag.add(part(new CylinderGeometry(0.002, 0.015, 0.065, 6).rotateX(-Math.PI / 2), teamGlow, 0, 0.064, -0.475));
   root.add(mag);
-  return { root, mag, slide, muzzle: new Vector3(0, 0.058, -0.46) };
+  return { root, mag, slide, muzzle: new Vector3(0, 0.064, -0.5) };
 }
 
 export function revolverModel(): GunModel {
