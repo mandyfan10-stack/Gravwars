@@ -95,8 +95,9 @@ export class MatchFrameLoop {
     gameLog.setStage('intro', { mode: 'intro' });
     if (input.take('Space') || input.take('Enter') || input.take('Mouse0')) intro.skip();
     intro.update(dt, camera);
+    camera.updateMatrixWorld();
     CHAR_LOD.eye.copy(camera.position);
-    mapView.cull(camera.position, intro.active ? Infinity : settings.drawDistance);
+    mapView.cull(camera.position, intro.active ? Infinity : settings.drawDistance, camera);
     const d = camera.position.distanceTo(eye.pos);
     fog.density = intro.active ? baseFogDensity * Math.min(1, Math.max(0.22, 1 - (d - 40) / 500)) : baseFogDensity;
     generators.update(t);
@@ -322,7 +323,7 @@ export class MatchFrameLoop {
       }
 
       CHAR_LOD.eye.copy(camera.position);
-      mapView.cull(camera.position, settings.drawDistance);
+      mapView.cull(camera.position, settings.drawDistance, camera);
       if (!input.locked || dead || specActive) invUi.close();
       const click = cursor.update();
       if (!build.active && !cursor.active && !dead && !specActive && !hands.tool && player.weapons.current === 'revolver' && input.locked && input.take('Mouse2')) {

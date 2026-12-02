@@ -1,6 +1,6 @@
 import {
-  Camera, Color, CylinderGeometry, GreaterDepth, Group, Mesh, NormalBlending, OctahedronGeometry, Quaternion, Scene,
-  ShaderMaterial, SphereGeometry, Vector3,
+  Camera, Color, CylinderGeometry, GreaterDepth, Group, InstancedMesh, Matrix4, Mesh, NormalBlending,
+  OctahedronGeometry, Quaternion, Scene, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -13,8 +13,10 @@ import { getTeam, TeamId } from '../../shared/teams';
 import type { RemotePlayerSnapshot } from '../../shared/net/protocol';
 
 const _v = new Vector3();
+const _s = new Vector3(1, 1, 1);
 const _q = new Quaternion();
 const _qYaw = new Quaternion();
+const _m4 = new Matrix4();
 const _yAxis = new Vector3(0, 1, 0);
 const _colA = new Color();
 const _colB = new Color();
@@ -33,8 +35,14 @@ function makeOutlineMaterial(hex: string) {
       varying vec3 vViewPos;
       varying float vDist;
       void main() {
-        vNormalView = normalize(normalMatrix * normal);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec4 pos = vec4(position, 1.0);
+        vec3 nrm = normal;
+        #ifdef USE_INSTANCING
+          pos = instanceMatrix * pos;
+          nrm = mat3(instanceMatrix) * nrm;
+        #endif
+        vNormalView = normalize(normalMatrix * nrm);
+        vec4 mv = modelViewMatrix * pos;
         vDist = length(mv.xyz);
         vViewPos = -mv.xyz;
         // Pull silhouette ~0.55 m toward camera so GreaterDepth NEVER self-occludes against the character's own front surface;
@@ -119,11 +127,11 @@ export class OutlineSystem {
   private readonly matNpc: ShaderMaterial;
   private readonly crystalMats = new Map<string, ShaderMaterial>();
 
-  private readonly poolAlly: Mesh[] = [];
-  private readonly poolEnemy: Mesh[] = [];
-  private readonly poolItem: Mesh[] = [];
-  private readonly poolNpc: Mesh[] = [];
-  private readonly poolCar: Mesh[] = [];
+  private imAlly: InstancedMesh;
+  private imEnemy: InstancedMesh;
+  private imItem: InstancedMesh;
+  private imNpc: InstancedMesh;
+  private imCar: InstancedMesh;
   private readonly crystalMeshes = new Map<string, Mesh>();
   private readonly seenCrystals = new Set<string>();
   private readonly holder = new Group();
@@ -133,24 +141,55 @@ export class OutlineSystem {
     this.matEnemy = makeOutlineMaterial(settings.colorEnemy);
     this.matItem = makeOutlineMaterial(settings.colorItem);
     this.matNpc = makeOutlineMaterial(settings.colorNpc);
+    this.imAlly = this.makeInstanced(this.charGeo, this.matAlly, 64);
+    this.imEnemy = this.makeInstanced(this.charGeo, this.matEnemy, 64);
+    this.imItem = this.makeInstanced(this.itemGeo, this.matItem, 256);
+    this.imNpc = this.makeInstanced(this.charGeo, this.matNpc, 128);
+    this.imCar = this.makeInstanced(this.carGeo, this.matNpc, 64);
     this.scene.add(this.holder);
   }
 
-  private borrow(pool: Mesh[], used: number, geo: typeof this.charGeo, mat: ShaderMaterial): Mesh {
-    if (used < pool.length) {
-      const m = pool[used];
-      m.visible = true;
-      return m;
-    }
-    const m = new Mesh(geo, mat);
-    m.frustumCulled = false;
-    this.holder.add(m);
-    pool.push(m);
-    return m;
+  private makeInstanced(geo: typeof this.charGeo, mat: ShaderMaterial, cap: number): InstancedMesh {
+    const im = new InstancedMesh(geo, mat, cap);
+    im.frustumCulled = false;
+    im.count = 0;
+    im.visible = false;
+    this.holder.add(im);
+    return im;
   }
 
-  private hideRest(pool: Mesh[], from: number) {
-    for (let i = from; i < pool.length; i++) pool[i].visible = false;
+  private growInstanced(im: InstancedMesh, cap: number): InstancedMesh {
+    const next = new InstancedMesh(im.geometry, im.material, cap);
+    next.frustumCulled = false;
+    next.instanceMatrix.array.set(im.instanceMatrix.array.subarray(0, im.count * 16));
+    next.count = im.count;
+    next.visible = im.visible;
+    this.holder.remove(im);
+    im.dispose();
+    this.holder.add(next);
+    return next;
+  }
+
+  private writeInstance(
+    slot: 'imAlly' | 'imEnemy' | 'imItem' | 'imNpc' | 'imCar',
+    index: number,
+    pos: Vector3,
+    quat: Quaternion,
+    scale: number,
+  ) {
+    let im = this[slot];
+    if (index >= im.instanceMatrix.count) {
+      im = this.growInstanced(im, im.instanceMatrix.count * 2);
+      this[slot] = im;
+    }
+    _s.setScalar(scale);
+    im.setMatrixAt(index, _m4.compose(pos, quat, _s));
+  }
+
+  private commitInstanced(im: InstancedMesh, count: number) {
+    im.count = count;
+    im.visible = count > 0;
+    if (count > 0) im.instanceMatrix.needsUpdate = true;
   }
 
   update(ctx: OutlineContext, camera: Camera, time: number) {
@@ -223,12 +262,10 @@ export class OutlineSystem {
       if (isAlly && !s.showAllies) return;
       if (!isAlly && (!spec || !s.showEnemies)) return;
 
-      const m = isAlly
-        ? this.borrow(this.poolAlly, allyCount++, this.charGeo, this.matAlly)
-        : this.borrow(this.poolEnemy, enemyCount++, this.charGeo, this.matEnemy);
-      m.position.copy(pos);
-      m.quaternion.copy(frame).multiply(_qYaw.setFromAxisAngle(_yAxis, yaw));
-      m.scale.setScalar(1);
+      _qYaw.setFromAxisAngle(_yAxis, yaw);
+      _q.copy(frame).multiply(_qYaw);
+      if (isAlly) this.writeInstance('imAlly', allyCount++, pos, _q, 1);
+      else this.writeInstance('imEnemy', enemyCount++, pos, _q, 1);
     };
 
     for (const b of ctx.bots.bots) {
@@ -245,49 +282,52 @@ export class OutlineSystem {
       }
     }
 
-    this.hideRest(this.poolAlly, allyCount);
-    this.hideRest(this.poolEnemy, enemyCount);
+    this.commitInstanced(this.imAlly, allyCount);
+    this.commitInstanced(this.imEnemy, enemyCount);
 
     let itemCount = 0;
     if (spec && s.showItems) {
       const limSq = Math.min(maxDist, 100) ** 2;
       for (const p of ctx.pickups.items) {
         if (!p.alive || p.pos.distanceToSquared(camPos) > limSq) continue;
-        const m = this.borrow(this.poolItem, itemCount++, this.itemGeo, this.matItem);
-        m.position.copy(p.pos).addScaledVector(p.up, 0.3);
-        m.quaternion.setFromUnitVectors(_yAxis, p.up).multiply(_qYaw.setFromAxisAngle(_yAxis, time * 1.4));
+        _v.copy(p.pos).addScaledVector(p.up, 0.3);
+        _q.setFromUnitVectors(_yAxis, p.up).multiply(_qYaw.setFromAxisAngle(_yAxis, time * 1.4));
+        this.writeInstance('imItem', itemCount++, _v, _q, 1);
       }
     }
-    this.hideRest(this.poolItem, itemCount);
+    this.commitInstanced(this.imItem, itemCount);
 
     let npcCount = 0;
     if (spec && s.showNpcs) {
       const limSq = Math.min(maxDist, 110) ** 2;
       for (const n of ctx.npcs.npcs) {
         if (!n.target.alive || n.sim.state.pos.distanceToSquared(camPos) > limSq) continue;
-        const m = this.borrow(this.poolNpc, npcCount++, this.charGeo, this.matNpc);
-        m.position.copy(n.sim.state.pos);
-        m.quaternion.copy(n.sim.state.frame).multiply(_qYaw.setFromAxisAngle(_yAxis, n.sim.state.yaw));
+        _q.copy(n.sim.state.frame).multiply(_qYaw.setFromAxisAngle(_yAxis, n.sim.state.yaw));
+        this.writeInstance('imNpc', npcCount++, n.sim.state.pos, _q, 1);
       }
     }
-    this.hideRest(this.poolNpc, npcCount);
+    this.commitInstanced(this.imNpc, npcCount);
 
     let carCount = 0;
     if (spec && s.showCars) {
       const limSq = Math.min(maxDist, fadeStart + 35) ** 2;
       for (const c of ctx.npcs.cars) {
         if (c.pos.distanceToSquared(camPos) > limSq) continue;
-        const m = this.borrow(this.poolCar, carCount++, this.carGeo, this.matNpc);
-        m.position.copy(c.pos).addScaledVector(c.up, 0.72 * c.scale);
-        m.quaternion.copy(c.quat).multiply(_qYaw.setFromAxisAngle(_yAxis, c.yaw));
-        m.scale.setScalar(c.scale);
+        _v.copy(c.pos).addScaledVector(c.up, 0.72 * c.scale);
+        _q.copy(c.quat).multiply(_qYaw.setFromAxisAngle(_yAxis, c.yaw));
+        this.writeInstance('imCar', carCount++, _v, _q, c.scale);
       }
     }
-    this.hideRest(this.poolCar, carCount);
+    this.commitInstanced(this.imCar, carCount);
   }
 
-  /** Free all outline geometries and ShaderMaterials (including pools that were never borrowed). */
+  /** Free all outline geometries, InstancedMesh buffers, and ShaderMaterials. */
   dispose() {
+    this.imAlly.dispose();
+    this.imEnemy.dispose();
+    this.imItem.dispose();
+    this.imNpc.dispose();
+    this.imCar.dispose();
     this.charGeo.dispose();
     this.crystalGeo.dispose();
     this.itemGeo.dispose();
@@ -299,11 +339,6 @@ export class OutlineSystem {
     for (const m of this.crystalMats.values()) m.dispose();
     this.crystalMats.clear();
     this.crystalMeshes.clear();
-    this.poolAlly.length = 0;
-    this.poolEnemy.length = 0;
-    this.poolItem.length = 0;
-    this.poolNpc.length = 0;
-    this.poolCar.length = 0;
     this.holder.clear();
   }
 }

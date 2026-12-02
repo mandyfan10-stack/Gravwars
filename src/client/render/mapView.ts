@@ -1,6 +1,6 @@
 import {
-  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide,
-  Group, IcosahedronGeometry, InstancedMesh, Material, Matrix4, Mesh, MeshBasicMaterial,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Camera, Color, CylinderGeometry, DoubleSide,
+  Frustum, Group, IcosahedronGeometry, InstancedMesh, Material, Matrix4, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, Object3D, Quaternion, Texture, Vector3,
 } from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
@@ -202,8 +202,8 @@ function buildHouses(houses: HouseDef[]): { walls: BufferGeometry; roofs: Buffer
 export interface MapView {
   group: Group;
   update(time: number, dt: number): void;
-  /** Draw distance: map regions farther than `far` m from `eye` are not drawn (nor cast shadows). */
-  cull(eye: Vector3, far: number): void;
+  /** Draw distance & frustum culling: map regions out of view or farther than `far` m are not drawn. */
+  cull(eye: Vector3, far: number, camera?: Camera): void;
   /** Show / hide a team's bed crystal. */
   setBedAlive(team: string, alive: boolean): void;
   /** Update a team crystal's stage (1 or 2) and 10s invulnerability countdown. */
@@ -281,16 +281,17 @@ export function buildMapView(map: MapData): MapView {
       byRegion.get(k)!.push(c);
     }
     const barrelParts: BufferGeometry[] = [
-      new CylinderGeometry(0.96, 0.96, 1, 14),
-      new CylinderGeometry(1.03, 1.03, 0.08, 14).translate(0, 0.44, 0),
-      new CylinderGeometry(1.03, 1.03, 0.08, 14).translate(0, -0.44, 0),
-      new CylinderGeometry(1.02, 1.02, 0.06, 14).translate(0, 0.16, 0),
-      new CylinderGeometry(1.02, 1.02, 0.06, 14).translate(0, -0.16, 0),
+      new CylinderGeometry(0.96, 0.96, 1, 10),
+      new CylinderGeometry(1.03, 1.03, 0.08, 10).translate(0, 0.44, 0),
+      new CylinderGeometry(1.03, 1.03, 0.08, 10).translate(0, -0.44, 0),
+      new CylinderGeometry(1.02, 1.02, 0.06, 10).translate(0, 0.16, 0),
+      new CylinderGeometry(1.02, 1.02, 0.06, 10).translate(0, -0.16, 0),
     ];
     const barrelGeo = mergeGeometries(barrelParts);
+    for (const p of barrelParts) p.dispose();
     const barrelMat = new MeshStandardMaterial({ roughness: 0.45, metalness: 0.45 });
 
-    // Detailed 3D crate geometry: recessed core + 12 perimeter frame bars + 6 diagonal braces + 8 corner blocks
+    // Crate geometry: recessed core + 12 perimeter frame bars (texture supplies diagonal slats)
     const crateParts: BufferGeometry[] = [new BoxGeometry(0.88, 0.88, 0.88)];
     const barT = 0.12;
     const edgeOff = 0.5 - barT / 2;
@@ -299,17 +300,10 @@ export function buildMapView(map: MapData): MapView {
         crateParts.push(new BoxGeometry(1, barT, barT).translate(0, s1 * edgeOff, s2 * edgeOff));
         crateParts.push(new BoxGeometry(barT, 1, barT).translate(s1 * edgeOff, 0, s2 * edgeOff));
         crateParts.push(new BoxGeometry(barT, barT, 1).translate(s1 * edgeOff, s2 * edgeOff, 0));
-        for (const s3 of [-1, 1]) {
-          crateParts.push(new BoxGeometry(0.16, 0.16, 0.16).translate(s1 * 0.43, s2 * 0.43, s3 * 0.43));
-        }
       }
     }
-    for (const s of [-1, 1]) {
-      crateParts.push(new BoxGeometry(0.95, 0.09, 0.07).rotateZ(Math.PI / 4).translate(0, 0, s * 0.46));
-      crateParts.push(new BoxGeometry(0.07, 0.09, 0.95).rotateX(Math.PI / 4).translate(s * 0.46, 0, 0));
-      crateParts.push(new BoxGeometry(0.95, 0.07, 0.09).rotateY(Math.PI / 4).translate(0, s * 0.46, 0));
-    }
     const crateGeo = mergeGeometries(crateParts);
+    for (const p of crateParts) p.dispose();
     const crateMat = new MeshStandardMaterial({ map: trackTexture(crateTexture()), roughness: 0.78 });
 
     for (const [k, list] of byRegion) {
@@ -607,6 +601,8 @@ export function buildMapView(map: MapData): MapView {
   });
 
   const water = mats.water;
+  const frustum = new Frustum();
+  const projScreen = new Matrix4();
   return {
     group,
     setBedAlive(team, alive) {
@@ -621,8 +617,15 @@ export function buildMapView(map: MapData): MapView {
       c.im.setMatrixAt(c.slot, m4.compose(pos, quat, shown ? c.scale : sc.set(0, 0, 0)));
       crateDirty.add(c.im);
     },
-    cull(eye, far) {
-      for (const r of regions.values()) r.group.visible = r.box.distanceToPoint(eye) < far;
+    cull(eye, far, camera) {
+      if (camera) {
+        projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        frustum.setFromProjectionMatrix(projScreen);
+      }
+      for (const r of regions.values()) {
+        const dist = r.box.distanceToPoint(eye);
+        r.group.visible = dist < far && (!camera || dist < 85 || frustum.intersectsBox(r.box));
+      }
     },
     update(time, dt) {
       for (const im of crateDirty) {

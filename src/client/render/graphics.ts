@@ -3,7 +3,6 @@ import {
   PMREMGenerator, Quaternion, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -12,6 +11,8 @@ import { createSun } from './sun';
 
 /** Fill light direction in the local player's gravity frame (the sun is always straight above: it is the centre). */
 const FILL_LOCAL = new Vector3(-0.55, 0.35, -0.6).normalize();
+const MAX_DPR = 2;
+const cappedDpr = () => Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
 /**
  * The retro look: how many lines the picture has (0 = full screen resolution) and the colour depth (shades per
@@ -64,6 +65,7 @@ class OverlayPass extends Pass {
 class RetroPass extends Pass {
   readonly uniforms = {
     tDiffuse: { value: null as unknown },
+    toneMappingExposure: { value: 1 },
     low: { value: new Vector2(1, 1) },
     scale: { value: 1 },
     levels: { value: 0 },
@@ -73,23 +75,28 @@ class RetroPass extends Pass {
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
       uniform sampler2D tDiffuse; uniform vec2 low; uniform float scale; uniform float levels;
+      #include <tonemapping_pars_fragment>
       varying vec2 vUv;
       float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
       float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
       void main() {
         vec2 px = floor(gl_FragCoord.xy / scale);
         vec3 c = texture2D(tDiffuse, (px + 0.5) / low).rgb;
+        c = ACESFilmicToneMapping(c);
+        c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
         if (levels > 0.0) {
           float n = levels - 1.0;
           c = floor(clamp(c, 0.0, 1.0) * n + bayer4(px)) / n;
         }
         gl_FragColor = vec4(c, 1.0);
       }`,
+    toneMapped: false,
     depthTest: false,
     depthWrite: false,
   }));
   render(renderer: WebGLRenderer, write: WebGLRenderTarget, read: WebGLRenderTarget) {
     this.uniforms.tDiffuse.value = read.texture;
+    this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
     renderer.setRenderTarget(this.renderToScreen ? null : write);
     this.quad.render(renderer);
   }
@@ -121,7 +128,7 @@ export class Graphics {
   constructor(canvas: HTMLCanvasElement) {
     // the 3D frame is drawn off-screen (no MSAA there: crisp pixels); the canvas itself only gets the blow-up + HUD gizmo
     const renderer = (this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
-    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setPixelRatio(cappedDpr());
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -169,7 +176,6 @@ export class Graphics {
     this.composer.addPass(this.bloom);
     this.composer.addPass(this.xray);
     this.composer.addPass(this.overlay);
-    this.composer.addPass(new OutputPass());
     this.composer.addPass(this.retro);
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) t.texture.minFilter = t.texture.magFilter = NearestFilter;
     this.composer.setPixelRatio(1);
@@ -192,7 +198,7 @@ export class Graphics {
 
   /** Screen pixels per frame pixel and the frame size for the current window. */
   frameSize() {
-    const dpr = window.devicePixelRatio;
+    const dpr = cappedDpr();
     const w = Math.floor(window.innerWidth * dpr), h = Math.floor(window.innerHeight * dpr);
     const scale = this.look.lines > 0 ? Math.max(1, Math.round(h / this.look.lines)) : 1;
     return { scale, width: Math.ceil(w / scale), height: Math.ceil(h / scale) };
@@ -213,7 +219,7 @@ export class Graphics {
   resize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(cappedDpr());
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     const f = this.frameSize();
     this.composer.setSize(f.width, f.height);

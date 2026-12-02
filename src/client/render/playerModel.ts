@@ -99,7 +99,7 @@ export interface ModelState {
  * Level of detail for every character, set by the game each frame: `eye` = camera position. Beyond `far` a person
  * is not drawn and not animated; beyond `shadow` it casts no shadow.
  */
-export const CHAR_LOD = { eye: new Vector3(), far: 180, shadow: 45 };
+export const CHAR_LOD = { eye: new Vector3(), far: 180, mid: 55, shadow: 45 };
 
 const _t = new Vector3();
 const _t2 = new Vector3();
@@ -190,6 +190,8 @@ export class PlayerModel {
   private dieT = 0;
   private breath = Math.random() * 6;
   private shadows = true;
+  private lodSkip = Math.random() < 0.5 ? 0 : 1;
+  private lodAccumDt = 0;
   /** What the character holds: arm pose + gun model. */
   held: HeldItem = 'rifle';
 
@@ -326,8 +328,8 @@ export class PlayerModel {
     this.rig.fall.position.set(0, 0, 0);
   }
 
-  /** Distance LOD (see CHAR_LOD); false = too far, skip the animation. */
-  private lod() {
+  /** Distance LOD (see CHAR_LOD): 0 = hidden, 1 = mid (throttled, no arm IK), 2 = full detail. */
+  private lod(): 0 | 1 | 2 {
     const dSq = this.group.position.distanceToSquared(CHAR_LOD.eye);
     this.body.visible = dSq < CHAR_LOD.far * CHAR_LOD.far;
     const sh = dSq < CHAR_LOD.shadow * CHAR_LOD.shadow;
@@ -335,15 +337,28 @@ export class PlayerModel {
       this.shadows = sh;
       this.body.traverse((o) => { if ((o as Mesh).isMesh) o.castShadow = sh; });
     }
-    return this.body.visible;
+    if (!this.body.visible) return 0;
+    return dSq < CHAR_LOD.mid * CHAR_LOD.mid ? 2 : 1;
   }
 
   update(dt: number, s: ModelState | null) {
     const r = this.rig;
-    if (!this.lod()) {
+    const detail = this.lod();
+    if (detail === 0) {
       // far away: keep the timers going, skip the pose
       if (this.dying) this.dieT += dt;
       return;
+    }
+    if (detail === 1 && !this.dying && !s?.fired) {
+      this.lodAccumDt += dt;
+      if (++this.lodSkip < 3) return;
+      dt = this.lodAccumDt;
+      this.lodAccumDt = 0;
+      this.lodSkip = 0;
+    } else if (this.lodAccumDt > 0) {
+      dt += this.lodAccumDt;
+      this.lodAccumDt = 0;
+      this.lodSkip = 0;
     }
     if (s && !this.dying) {
       this.speed += (s.speed - this.speed) * Math.min(1, dt * 10);
@@ -433,7 +448,14 @@ export class PlayerModel {
       _t2.set(...p.l).applyQuaternion(_gq).add(g.position);
       solveArm(uL, fL, _t2, POLE_L);
     };
-    if (isGun3P(this.held)) gunPose(this.held);
+    if (detail === 1) {
+      if (isGun3P(this.held)) {
+        for (const i of [LEFT, RIGHT]) {
+          r.upper[i].rotation.set(-0.95, 0, (i === LEFT ? 1 : -1) * 0.12);
+          r.fore[i].rotation.set(-0.65, 0, 0);
+        }
+      }
+    } else if (isGun3P(this.held)) gunPose(this.held);
     else if (this.held === 'fists' && this.punchT > 0) {
       // a straight right: out fast, back slower; the left stays up in guard
       const k = this.punchT > 0.22 ? (0.32 - this.punchT) / 0.1 : this.punchT / 0.22;
